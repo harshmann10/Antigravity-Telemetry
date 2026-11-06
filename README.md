@@ -43,7 +43,7 @@
 | **Context Window Blindness**<br>Antigravity doesn't natively show how close you are to the working ceiling until compaction triggers and abruptly cuts session history. | **Live Status Bar & Ceiling Calibration**<br>Calibrated to Antigravity's **256,000 token ceiling** with live fill %, proactive compaction warnings, and dual-layer interactive SVG timelines. |
 | **"Ghost Chats" & Disk Bloat**<br>Antigravity's built-in chat deletion often only removes the catalog record, leaving 20 MB–80 MB+ of SQLite DBs, transcripts, and media files orphaned on disk. | **Complete Zero-Residue Deletion**<br>Wipes all 7 storage layers completely with **Windows Recycle Bin protection by default** for safe, recoverable cleanup. |
 | **Black-Box Subagents**<br>Autonomous background workers (`browser`, `DeepInvestigator`) clutter chat lists with cryptic *"Untitled Conversation"* entries. | **Specialized Role Decoding & Hierarchy**<br>Decodes protobuf task records into genuine role titles (e.g. `Icon Designer`, `Research Assistant`) with nested drawers and parent-child cost rollups. |
-| **Multi-Environment Fragmentation**<br>Users work across standalone Antigravity IDE, VS Code extension, and terminal CLI environments with separate data stores. | **Unified Multi-Root Observability**<br>Automatically loads the active editor's data (`antigravity-ide` vs `antigravity`) and surfaces matching or active Antigravity CLI sessions (`antigravity-cli`), with merged all-source views. |
+| **Multi-Environment Fragmentation**<br>Users work across standalone Antigravity IDE, VS Code extension, and terminal CLI environments with separate data stores. | **Unified Multi-Root Observability**<br>Automatically loads the active editor's data (`~/.gemini/antigravity` for IDE and Extension) and surfaces matching or active Antigravity CLI sessions (`antigravity-cli`), with merged all-source views. |
 | **Zero Overhead & Total Privacy**<br>Most observability tools query third-party APIs or consume model tokens. | **100% Offline & Free**<br>Pure local SQLite and protobuf wire decoding. Zero external npm dependencies, zero network requests, zero API tokens consumed. |
 
 ---
@@ -134,10 +134,10 @@ Antigravity Telemetry provides true, verified cleanup:
 
 ### 5. 🛸 Multi-Root Support: Antigravity IDE, Extension & CLI
 
-- **Host-Aware Discovery**: Automatically detects whether you are working in the standalone **Antigravity IDE** (`~/.gemini/antigravity-ide`) or **VS Code / VSCodium** (`~/.gemini/antigravity`), loading the corresponding sessions with zero configuration.
+- **Host-Aware Discovery**: Automatically detects whether you are working in the standalone **Antigravity IDE** (`~/.gemini/antigravity`) or **VS Code / VSCodium** (`~/.gemini/antigravity`), loading the corresponding sessions with zero configuration.
 - **Antigravity CLI Support**: Discovers terminal `agy` CLI sessions residing in `~/.gemini/antigravity-cli`. In `auto` mode, active or matching CLI sessions are integrated without hijacking host editor chats when idle.
-- **Unified All Mode**: Set `antigravity.dataSource: "all"` anytime to view sessions from all environments merged side-by-side with clear `IDE`, `Ext`, and `CLI` visual badges and timestamp deduplication.
-- **Antigravity IDE Catalog Integration (`state.vscdb`)**: Decodes session summaries directly from Antigravity IDE's state database (`%APPDATA%\Antigravity IDE\User\globalStorage\state.vscdb`), resolving titles, step counts, timestamps, and workspace mappings.
+- **Unified All Mode**: Set `antigravity.dataSource: "all"` anytime to view sessions from all environments merged side-by-side with clear `IDE` and `CLI` visual badges and timestamp deduplication.
+- **Unified SQLite Catalog Integration**: Decodes session summaries directly from Antigravity's unified database (`conversation_summaries.db`), resolving titles, step counts, timestamps, subagent links, and workspace mappings.
 - **In-DB Self-Description Fallback**: In-flight or newly opened sessions in Antigravity IDE are automatically self-described using internal `trajectory_metadata_blob` and `steps` tables, ensuring live sessions are recognized immediately and never falsely marked as ghost chats.
 - **Intelligent 4-Tier Selection Priority**: Anti-hijacking hierarchy guarantees active VS Code / IDE chats are never superseded by background terminal commands, while active CLI tasks are immediately surfaced if the editor is idle.
 - **Dropdown `<optgroup>` Organization**: Dynamically separates sessions into `Editor Sessions` and `CLI Terminal Runs` when multiple sources exist.
@@ -236,7 +236,7 @@ code --install-extension antigravity-telemetry-*.vsix
 - **Supported Environments**: VS Code, VS Code Insiders, VSCodium, Cursor, Windsurf, Gitpod, and standalone Antigravity IDE.
 - **Operating Systems**: Windows, macOS, and Linux.
 - **Prerequisites**:
-  - Google Antigravity installed (telemetry is auto-detected from `~/.gemini/antigravity-ide` and/or `~/.gemini/antigravity`).
+  - Google Antigravity installed (telemetry is auto-detected from `~/.gemini/antigravity` and/or `~/.gemini/antigravity-cli`).
   - `sqlite3` CLI executable (pre-installed on macOS/Linux; auto-detected on Windows or configurable via `antigravity.sqlitePath`).
 
 ---

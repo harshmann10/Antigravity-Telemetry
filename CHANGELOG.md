@@ -7,6 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.2.1] - 2026-11-06
+
+### ⚡ Antigravity v2.6.0+ Storage Unification & Micro-Performance
+
+> **Maintenance & performance release** unifying storage for Antigravity IDE v2.6.0+, introducing zero-reflow timeline scrubbing, unified origin badges, and modern tool modification tracking.
+
+#### 🔄 Antigravity v2.6.0+ Unified Storage Architecture
+- **Unified IDE & Extension Storage**: Antigravity IDE now reads directly from `~/.gemini/antigravity` (`conversation_summaries.db`), eliminating stale reads from frozen legacy folders.
+- **De-Duplicated Multi-Root Discovery**: Cleanly scans sessions across editor and CLI environments without duplicate reads.
+- **Legacy Directory Decoupling**: Completely isolated historical `antigravity-ide` backup data from deletion and storage routines.
+
+#### 🚀 Micro-Performance & UI Thread Fluidity
+- **Zero-Reflow Chart Scrubbing**: Switched from synchronous layout queries to native `e.offsetX`, eliminating browser thrashing during crosshair scrubbing.
+- **O(log N) Binary Search Turn Resolution**: Reduced timeline point lookups from linear iteration down to $\le 9$ operations per frame.
+- **Render Coalescing & Input Debounce**: Added turn-point memoization, `requestAnimationFrame` resize coalescing, and 80ms filter input debouncing.
+
+#### 🎛️ UI/UX Refinements & Legacy Cleanup
+- **Unified Origin Badges**: Replaced separate `IDE` and `Ext` pills with a single cyan `[IDE]` badge alongside emerald `[CLI]`.
+- **Streamlined Data Source Routing**: Consolidated status bar and dashboard selectors to `Auto`, `IDE`, `CLI`, and `All Sources` (with silent compatibility for `extension`).
+- **Tooltip Bottom Clipping Fix**: Dynamically clamped tooltip positioning so model output and prompt tokens are never cut off.
+- **Modern Tool & Modification Tracking**: Extended file tracking for modern tools (`read_file`, `edit_file`, `write_file`) while fully preserving Antigravity 1.0 tool names for older chats.
+- **Interactive Drawer Files**: Touched files in the drawer now open directly in the editor with a single click.
+
+---
+
 ## [1.2.0] - 2026-10-22
 
 ### 🩺 Context Health Diagnostics, Codebase Activity & Multi-Root CLI Support

@@ -8,9 +8,14 @@ function getDashboardHtml(conversations, activeId, options = {}) {
     nonce = '',
     cspSource = '',
     deleteToRecycleBin = true,
-    version = ''
+    version = '',
+    dataSource = 'auto'
   } = options;
-  const extVersion = version || (() => { try { return require('./package.json').version; } catch (_) { return '1.2.0'; } })() || '1.2.0';
+  let pkgVersion = '';
+  try {
+    pkgVersion = require('./package.json').version || '';
+  } catch (_) {}
+  const extVersion = version || pkgVersion || '';
 
   // Wording follows the actual delete behaviour so the modal never claims something irreversible
   // when files are going to the Recycle Bin.
@@ -128,7 +133,7 @@ function getDashboardHtml(conversations, activeId, options = {}) {
         </div>
       </div>
 
-      <!-- Quick Conversation Selector Dropdown & Workspace Filter -->
+      <!-- Quick Conversation Selector Dropdown & Workspace / Source Filter -->
       <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-1 border-t border-color">
         <div class="flex items-center gap-2 flex-1 min-w-0">
           <span class="text-xs muted-color font-medium shrink-0">Viewing:</span>
@@ -137,12 +142,25 @@ function getDashboardHtml(conversations, activeId, options = {}) {
             <!-- Populated by JS -->
           </select>
         </div>
-        <div class="flex items-center gap-1.5 shrink-0">
-          <span class="text-xs muted-color font-medium shrink-0">Workspace:</span>
-          <select id="workspaceSelect"
-            class="max-w-xs truncate px-2.5 py-1.5 text-xs inner-bg border border-color rounded-lg font-medium text-[var(--vscode-editor-foreground,#f4f4f5)] focus:outline-none focus:border-blue-500 transition-colors">
-            <!-- Populated by JS -->
-          </select>
+        <div class="flex items-center gap-2 shrink-0 flex-wrap">
+          <div class="flex items-center gap-1.5">
+            <span class="text-xs muted-color font-medium shrink-0">Workspace:</span>
+            <select id="workspaceSelect"
+              class="max-w-xs truncate px-2.5 py-1.5 text-xs inner-bg border border-color rounded-lg font-medium text-[var(--vscode-editor-foreground,#f4f4f5)] focus:outline-none focus:border-blue-500 transition-colors">
+              <!-- Populated by JS -->
+            </select>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <span class="text-xs muted-color font-medium shrink-0">Source:</span>
+            <select id="sourceSelect"
+              class="px-2.5 py-1.5 text-xs inner-bg border border-color rounded-lg font-medium text-[var(--vscode-editor-foreground,#f4f4f5)] focus:outline-none focus:border-blue-500 transition-colors"
+              title="Select conversation telemetry data source (auto, all, ide, cli)">
+              <option value="auto"${dataSource === 'auto' ? ' selected' : ''}>Auto</option>
+              <option value="all"${dataSource === 'all' ? ' selected' : ''}>All Sources</option>
+              <option value="cli"${dataSource === 'cli' ? ' selected' : ''}>CLI</option>
+              <option value="ide"${dataSource === 'ide' ? ' selected' : ''}>IDE</option>
+            </select>
+          </div>
         </div>
       </div>
     </div>
@@ -151,8 +169,8 @@ function getDashboardHtml(conversations, activeId, options = {}) {
     <div id="detailView" class="flex-1 min-h-0 overflow-y-auto space-y-3 pr-1 custom-scrollbar">
       
       <!-- Selected Chat Overview Card -->
-      <div class="p-3 card-bg border border-color rounded-xl shadow-sm">
-        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-color pb-2.5 mb-2.5">
+      <div class="p-3 card-bg border border-color rounded-xl shadow-sm space-y-2.5">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-color pb-2.5">
           <div>
             <div class="flex flex-wrap items-center gap-2 mb-1">
               <span id="chatBadge" class="px-2 py-0.5 rounded text-[10px] font-semibold bg-blue-500/20 text-blue-400 border border-blue-500/30">gemini-3.8-flash</span>
@@ -161,22 +179,24 @@ function getDashboardHtml(conversations, activeId, options = {}) {
               <span id="workspaceBadge" class="hidden inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 shrink-0"><svg class="w-2.5 h-2.5 text-indigo-300 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z"/></svg><span id="chatWorkspaceVal">--</span></span>
               <span id="activePill" class="hidden px-1.5 py-0.5 rounded text-[10px] font-semibold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">ACTIVE</span>
               <span id="diskBadge" class="px-2 py-0.5 rounded text-[10px] font-medium inner-bg border border-color muted-color" title="Disk space used by this conversation (SQLite DB + Brain transcripts/artifacts + Annotations)">
-                Disk: <span id="chatDiskVal" class="text-zinc-300 font-semibold">0 MB</span>
+                Disk: <span id="chatDiskVal" class="text-[var(--vscode-editor-foreground,#f4f4f5)] font-semibold">0 MB</span>
               </span>
             </div>
-            <div id="subagentBreadcrumb" class="hidden text-xs muted-color mb-1.5 flex items-center gap-1.5 flex-wrap"></div>
-            <div class="flex items-center gap-2.5">
-              <h2 id="chatTitle" class="text-sm font-bold text-[var(--vscode-editor-foreground,#f4f4f5)]">Loading...</h2>
-              <button id="deleteChatBtn" class="px-2 py-0.5 rounded text-[10px] font-semibold bg-red-500/15 hover:bg-red-500/25 text-red-400 hover:text-red-300 border border-red-500/30 transition-colors flex items-center gap-1 shadow-sm shrink-0" title="${delTooltip}">
-                <svg class="w-3 h-3 text-red-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
-                <span>Delete Chat</span>
-              </button>
+            <div id="subagentBreadcrumb" class="hidden text-xs muted-color mb-1 flex items-center gap-1.5 flex-wrap"></div>
+            <div>
+              <h2 id="chatTitle" class="text-sm font-bold text-[var(--vscode-editor-foreground,#f4f4f5)] select-text">Loading...</h2>
             </div>
-            <p id="chatMeta" class="text-[11px] muted-color">ID: -- | Last Active: --</p>
+            <p id="chatMeta" class="text-[11px] muted-color select-text">ID: -- | Last Active: --</p>
           </div>
-          <div class="sm:text-right">
-            <span class="text-[10px] muted-color">Total Tokens Processed</span>
-            <div id="grandTotalText" class="text-lg font-black text-emerald-400">0</div>
+          <div class="sm:text-right flex items-center sm:items-end justify-between sm:justify-start gap-3">
+            <div>
+              <span class="text-[10px] muted-color">Total Tokens Processed</span>
+              <div id="grandTotalText" class="text-lg font-black text-emerald-400 leading-tight select-text">0</div>
+            </div>
+            <button id="deleteChatBtn" class="p-1.5 rounded-lg inner-bg border border-color hover:border-red-500/40 text-zinc-400 hover:text-red-400 hover:bg-red-500/10 transition-colors flex items-center gap-1 text-[11px] shadow-sm shrink-0 cursor-pointer" title="${delTooltip}">
+              <svg class="w-3.5 h-3.5 transition-colors" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
+              <span class="text-[10px] hidden sm:inline font-medium">Delete</span>
+            </button>
           </div>
         </div>
 
@@ -184,13 +204,13 @@ function getDashboardHtml(conversations, activeId, options = {}) {
         <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
           <div class="p-2.5 inner-bg border border-color rounded-lg">
             <div class="text-[10px] muted-color">Context Window</div>
-            <div id="kpiContext" class="text-base font-bold text-amber-400">0 / 256k</div>
+            <div id="kpiContext" class="text-base font-bold text-blue-400">0 / 256k</div>
             <div id="kpiContextSub" class="text-[10px] muted-color">0% Fill (256k left)</div>
           </div>
 
           <div class="p-2.5 inner-bg border border-color rounded-lg">
             <div class="text-[10px] muted-color">Cache Read</div>
-            <div id="kpiCacheRead" class="text-base font-bold text-blue-400">0</div>
+            <div id="kpiCacheRead" class="text-base font-bold text-emerald-400">0</div>
             <div id="kpiCacheReadSub" class="text-[10px] muted-color">0% vol · 0 hits</div>
           </div>
 
@@ -202,8 +222,48 @@ function getDashboardHtml(conversations, activeId, options = {}) {
 
           <div class="p-2.5 inner-bg border border-color rounded-lg">
             <div class="text-[10px] muted-color">Model Output</div>
-            <div id="kpiOutput" class="text-base font-bold text-emerald-400">0</div>
+            <div id="kpiOutput" class="text-base font-bold text-purple-400">0</div>
             <div id="kpiOutputSub" class="text-[10px] muted-color">Avg 0 tok / call</div>
+          </div>
+        </div>
+
+        <!-- Token Breakdown Progress Bar & Legend (Folded directly into Overview Card) -->
+        <div class="pt-2 mt-1 border-t border-color space-y-2">
+          <div class="flex items-center justify-between">
+            <h3 class="text-[11px] font-bold uppercase tracking-wider text-[var(--vscode-editor-foreground,#f4f4f5)]">Token Composition</h3>
+            <span class="text-[10px] muted-color">Cache Read vs Uncached Input vs Model Output</span>
+          </div>
+
+          <div class="h-3 w-full inner-bg rounded-full overflow-hidden flex border border-color">
+            <div id="barCacheRead" class="bg-emerald-500 h-full transition-all duration-300" style="width: 0%" title="Cache Read (Cached Prompt)"></div>
+            <div id="barCacheWrite" class="bg-cyan-400 h-full transition-all duration-300" style="width: 0%" title="Uncached Input (Fresh Prompt)"></div>
+            <div id="barOutput" class="bg-purple-500 h-full transition-all duration-300" style="width: 0%" title="Model Output (Generation)"></div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+            <div class="flex items-center gap-1.5">
+              <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 shrink-0"></span>
+              <div>
+                <div class="font-medium text-[var(--vscode-editor-foreground,#f4f4f5)]" id="legCacheRead">0</div>
+                <div class="text-[10px] muted-color">Cache Read (<span id="legCacheReadPct">0%</span>)</div>
+              </div>
+            </div>
+
+            <div class="flex items-center gap-1.5">
+              <span class="w-2.5 h-2.5 rounded-full bg-cyan-400 shrink-0"></span>
+              <div>
+                <div class="font-medium text-[var(--vscode-editor-foreground,#f4f4f5)]" id="legCacheWrite">0</div>
+                <div class="text-[10px] muted-color">Uncached Input (<span id="legCacheWritePct">0%</span>)</div>
+              </div>
+            </div>
+
+            <div class="flex items-center gap-1.5">
+              <span class="w-2.5 h-2.5 rounded-full bg-purple-400 shrink-0"></span>
+              <div>
+                <div class="font-medium text-[var(--vscode-editor-foreground,#f4f4f5)]" id="legOutput">0</div>
+                <div class="text-[10px] muted-color">Model Output (<span id="legOutputPct">0%</span>)</div>
+              </div>
+            </div>
           </div>
         </div>
       </div>
@@ -212,7 +272,7 @@ function getDashboardHtml(conversations, activeId, options = {}) {
       <div id="subagentsCard" class="hidden p-3 card-bg border border-color rounded-xl space-y-2.5">
         <div id="subagentsToggleBtn" class="flex flex-wrap items-center justify-between gap-2 cursor-pointer select-none group" title="Click to minimize or expand subagents">
           <div class="flex items-center gap-2">
-            <span id="subagentsChevron" class="text-[10px] text-zinc-400 group-hover:text-zinc-200 transition-transform duration-150">▼</span>
+            <span id="subagentsChevron" class="text-[10px] text-zinc-400 group-hover:text-[var(--vscode-editor-foreground,#f4f4f5)] transition-transform duration-150">▼</span>
             <div class="flex items-center gap-1.5">
               <svg class="w-3.5 h-3.5 text-purple-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M8 9l3 3-3 3m5 0h3M5 20h14a2 2 0 002-2V6a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
               <h3 class="text-xs font-bold uppercase tracking-wider text-[var(--vscode-editor-foreground,#f4f4f5)] group-hover:text-blue-300 transition-colors">Subagents & Background Workers</h3>
@@ -223,52 +283,12 @@ function getDashboardHtml(conversations, activeId, options = {}) {
             <div id="subagentsRolledUpTotal" class="text-xs font-semibold text-emerald-400">
               <!-- Populated by JS: Parent (X) + Subagents (Y) = Z total -->
             </div>
-            <span id="subagentsToggleLabel" class="text-[10px] text-zinc-400 group-hover:text-zinc-200 border border-transparent group-hover:border-color px-1.5 py-0.5 rounded transition-all">Collapse</span>
+            <span id="subagentsToggleLabel" class="text-[10px] text-zinc-400 group-hover:text-[var(--vscode-editor-foreground,#f4f4f5)] border border-transparent group-hover:border-color px-1.5 py-0.5 rounded transition-all">Collapse</span>
           </div>
         </div>
 
         <div id="subagentsList" class="space-y-1.5 max-h-72 overflow-y-auto custom-scrollbar pr-0.5">
           <!-- Populated by JS -->
-        </div>
-      </div>
-
-      <!-- Token Breakdown Progress Bar & Legend -->
-      <div class="p-3 card-bg border border-color rounded-xl space-y-2.5">
-        <div class="flex items-center justify-between">
-          <h3 class="text-xs font-bold uppercase tracking-wider text-[var(--vscode-editor-foreground,#f4f4f5)]">Token Composition</h3>
-          <span class="text-[10px] muted-color">Cache Read vs Uncached Input vs Model Output</span>
-        </div>
-
-        <div class="h-3.5 w-full inner-bg rounded-full overflow-hidden flex border border-color">
-          <div id="barCacheRead" class="bg-blue-500 h-full transition-all duration-300" style="width: 0%" title="Cache Read (Cached Prompt)"></div>
-          <div id="barCacheWrite" class="bg-cyan-400 h-full transition-all duration-300" style="width: 0%" title="Uncached Input (Fresh Prompt)"></div>
-          <div id="barOutput" class="bg-emerald-400 h-full transition-all duration-300" style="width: 0%" title="Model Output (Generation)"></div>
-        </div>
-
-        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
-          <div class="flex items-center gap-1.5">
-            <span class="w-2.5 h-2.5 rounded-full bg-blue-500 shrink-0"></span>
-            <div>
-              <div class="font-medium text-[var(--vscode-editor-foreground,#f4f4f5)]" id="legCacheRead">0</div>
-              <div class="text-[10px] muted-color">Cache Read (<span id="legCacheReadPct">0%</span>)</div>
-            </div>
-          </div>
-
-          <div class="flex items-center gap-1.5">
-            <span class="w-2.5 h-2.5 rounded-full bg-cyan-400 shrink-0"></span>
-            <div>
-              <div class="font-medium text-[var(--vscode-editor-foreground,#f4f4f5)]" id="legCacheWrite">0</div>
-              <div class="text-[10px] muted-color">Uncached Input (<span id="legCacheWritePct">0%</span>)</div>
-            </div>
-          </div>
-
-          <div class="flex items-center gap-1.5">
-            <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 shrink-0"></span>
-            <div>
-              <div class="font-medium text-[var(--vscode-editor-foreground,#f4f4f5)]" id="legOutput">0</div>
-              <div class="text-[10px] muted-color">Model Output (<span id="legOutputPct">0%</span>)</div>
-            </div>
-          </div>
         </div>
       </div>
 
@@ -301,11 +321,11 @@ function getDashboardHtml(conversations, activeId, options = {}) {
         </div>
 
         <!-- SVG Chart Container with Interactive Crosshair & Floating Tooltip -->
-        <div id="chartContainer" class="h-44 w-full inner-bg border border-color rounded-lg relative overflow-hidden flex items-center justify-center select-none">
-          <svg id="timelineSvg" class="w-full h-full" style="display: block;"></svg>
+        <div id="chartContainer" class="h-44 w-full inner-bg border border-color rounded-lg relative flex items-center justify-center select-none">
+          <svg id="timelineSvg" class="w-full h-full rounded-lg" style="display: block;"></svg>
 
           <!-- Chart Loading Overlay -->
-          <div id="chartLoadingOverlay" class="absolute inset-0 bg-black/50 backdrop-blur-[2px] flex flex-col items-center justify-center gap-2 z-20 hidden select-none pointer-events-none transition-opacity duration-150">
+          <div id="chartLoadingOverlay" class="absolute inset-0 bg-black/30 backdrop-blur-[1px] flex flex-col items-center justify-center gap-2 z-20 hidden select-none pointer-events-none transition-opacity duration-150 rounded-lg">
             <div class="flex items-center gap-2 px-3 py-1.5 rounded-lg inner-bg border border-color shadow-xl">
               <svg class="w-4 h-4 text-blue-400 animate-spin shrink-0" fill="none" viewBox="0 0 24 24">
                 <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="3"></circle>
@@ -321,10 +341,10 @@ function getDashboardHtml(conversations, activeId, options = {}) {
           </div>
 
           <!-- Floating Inspection Tooltip -->
-          <div id="chartTooltip" class="absolute hidden pointer-events-none p-2.5 inner-bg border border-color rounded-lg shadow-xl text-xs z-30 transition-all duration-75">
-            <div class="flex items-center justify-between gap-3 border-b border-color pb-1 mb-1.5">
-              <span id="ttTurn" class="font-bold text-blue-400">Turn #--</span>
-              <span id="ttCompacted" class="hidden text-[9px] font-bold px-1.5 py-0.2 rounded bg-red-500/20 text-red-400 border border-red-500/30">COMPACTED</span>
+          <div id="chartTooltip" class="absolute hidden pointer-events-none py-2 px-2.5 inner-bg border border-color rounded-lg shadow-xl text-xs z-30 transition-opacity duration-75 min-w-[210px]">
+            <div class="flex items-center justify-between gap-2 border-b border-color pb-1 mb-1.5">
+              <span id="ttTurn" class="font-bold text-blue-400 shrink-0">Turn #--</span>
+              <span id="ttCompacted" class="hidden text-[9px] font-bold px-1.5 py-0.2 rounded bg-red-500/20 text-red-400 border border-red-500/30 shrink-0">COMPACTED</span>
             </div>
             <div class="space-y-1 text-[11px]">
               <div class="flex justify-between gap-4">
@@ -396,13 +416,13 @@ function getDashboardHtml(conversations, activeId, options = {}) {
           </div>
 
           <!-- Unified Segmented Context Allocation Bar -->
-          <div id="contextHealthMeter" class="h-3 w-full bg-zinc-900 rounded-full overflow-hidden flex border border-color/80 relative transition-all duration-300" title="Context Allocation">
+          <div id="contextHealthMeter" class="h-3 w-full inner-bg rounded-full overflow-hidden flex border border-color/80 relative transition-all duration-300" title="Context Allocation">
             <div id="segPrompts" class="h-full bg-blue-500 transition-all duration-300" style="width: 0%" title="User Prompts"></div>
             <div id="segReplies" class="h-full bg-purple-500 transition-all duration-300" style="width: 0%" title="Assistant Output"></div>
             <div id="segFiles" class="h-full bg-cyan-400 transition-all duration-300" style="width: 0%" title="Codebase Files"></div>
             <div id="segCommands" class="h-full bg-emerald-400 transition-all duration-300" style="width: 0%" title="Tool & Command Outputs"></div>
             <div id="segImages" class="h-full bg-amber-400 transition-all duration-300" style="width: 0%" title="Analyzed Images"></div>
-            <div id="segFree" class="h-full bg-zinc-800/60 transition-all duration-300" style="width: 100%" title="Free Headroom"></div>
+            <div id="segFree" class="h-full bg-zinc-500/20 transition-all duration-300" style="width: 100%" title="Free Headroom"></div>
           </div>
 
           <!-- Allocation Bar Micro-Legend (3-column responsive grid) -->
@@ -428,7 +448,7 @@ function getDashboardHtml(conversations, activeId, options = {}) {
               <span class="truncate">Images: <strong id="segImagesVal" class="text-[var(--vscode-editor-foreground,#f4f4f5)] font-mono">0%</strong></span>
             </div>
             <div class="flex items-center gap-1 min-w-0 truncate">
-              <span class="w-2 h-2 rounded-full bg-zinc-600 shrink-0"></span>
+              <span class="w-2 h-2 rounded-full bg-zinc-500/40 shrink-0"></span>
               <span class="truncate">Headroom: <strong id="segFreeVal" class="text-emerald-400 font-mono">100%</strong></span>
             </div>
           </div>
@@ -490,7 +510,7 @@ function getDashboardHtml(conversations, activeId, options = {}) {
         </div>
 
         <!-- Collapsible Files Inspector Drawer -->
-        <div id="actFilesDrawer" class="hidden inner-bg border border-color rounded-lg p-3 space-y-2.5">
+        <div id="actFilesDrawer" class="hidden inner-bg border border-color rounded-lg p-3 space-y-2.5 select-text">
           <div class="flex items-center justify-between gap-2 border-b border-color pb-2">
             <div class="flex items-center gap-1.5 text-xs font-semibold text-[var(--vscode-editor-foreground,#f4f4f5)]">
               <svg class="w-3.5 h-3.5 text-cyan-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z"/></svg>
@@ -508,9 +528,9 @@ function getDashboardHtml(conversations, activeId, options = {}) {
                   <svg class="w-3 h-3 text-cyan-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
                   Files Read in Memory
                 </span>
-                <span id="actDrawerReadCount" class="px-1.5 py-0.2 rounded text-[10px] inner-bg border border-color text-zinc-300 font-mono">0</span>
+                <span id="actDrawerReadCount" class="px-1.5 py-0.2 rounded text-[10px] inner-bg border border-color text-[var(--vscode-editor-foreground,#f4f4f5)] font-mono">0</span>
               </div>
-              <div id="actDrawerReadList" class="max-h-56 overflow-y-auto custom-scrollbar space-y-1 pr-1 text-[11px] font-mono text-zinc-300">
+              <div id="actDrawerReadList" class="max-h-56 overflow-y-auto custom-scrollbar space-y-1 pr-1 text-[11px] font-mono text-[var(--vscode-editor-foreground,#f4f4f5)] select-text">
                 <div class="muted-color italic text-[11px]">No files read</div>
               </div>
             </div>
@@ -522,9 +542,9 @@ function getDashboardHtml(conversations, activeId, options = {}) {
                   <svg class="w-3 h-3 text-emerald-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
                   Files Modified / Created
                 </span>
-                <span id="actDrawerModCount" class="px-1.5 py-0.2 rounded text-[10px] inner-bg border border-color text-zinc-300 font-mono">0</span>
+                <span id="actDrawerModCount" class="px-1.5 py-0.2 rounded text-[10px] inner-bg border border-color text-[var(--vscode-editor-foreground,#f4f4f5)] font-mono">0</span>
               </div>
-              <div id="actDrawerModList" class="max-h-56 overflow-y-auto custom-scrollbar space-y-1 pr-1 text-[11px] font-mono text-zinc-300">
+              <div id="actDrawerModList" class="max-h-56 overflow-y-auto custom-scrollbar space-y-1 pr-1 text-[11px] font-mono text-[var(--vscode-editor-foreground,#f4f4f5)] select-text">
                 <div class="muted-color italic text-[11px]">No files modified</div>
               </div>
             </div>
@@ -586,7 +606,7 @@ function getDashboardHtml(conversations, activeId, options = {}) {
               </div>
               <div class="flex justify-between">
                 <span class="muted-color">Compaction Events:</span>
-                <span id="metaCompactions" class="font-medium text-zinc-300">0 events</span>
+                <span id="metaCompactions" class="font-medium text-[var(--vscode-editor-foreground,#f4f4f5)]">0 events</span>
               </div>
             </div>
           </div>
@@ -657,9 +677,9 @@ function getDashboardHtml(conversations, activeId, options = {}) {
       </div>
       <div class="text-[11px] muted-color space-y-1 p-2.5 inner-bg rounded-lg border border-color">
         <div class="text-[10px] uppercase font-bold text-red-400/90 mb-1">${delFilesNote}</div>
-        <div>• SQLite conversation database (<code class="text-zinc-300 font-mono">conversations/*.db</code>)</div>
-        <div>• Transcripts, artifacts & media (<code class="text-zinc-300 font-mono">brain/*</code> folder)</div>
-        <div>• Summary records & annotations (<code class="text-zinc-300 font-mono">*.pbtxt</code>)</div>
+        <div>• SQLite conversation database (<code class="text-[var(--vscode-editor-foreground,#f4f4f5)] font-mono">conversations/*.db</code>)</div>
+        <div>• Transcripts, artifacts & media (<code class="text-[var(--vscode-editor-foreground,#f4f4f5)] font-mono">brain/*</code> folder)</div>
+        <div>• Summary records & annotations (<code class="text-[var(--vscode-editor-foreground,#f4f4f5)] font-mono">*.pbtxt</code>)</div>
         <div class="text-emerald-400 font-medium pt-1.5 border-t border-color flex justify-between">
           <span>${delSizeNote}</span>
           <span id="delModalSize" class="font-bold">-- MB</span>
@@ -683,6 +703,7 @@ function getDashboardHtml(conversations, activeId, options = {}) {
     let selectedId = ${safeJson(activeId || (conversations[0] ? conversations[0].id : ''))};
     let currentActiveId = ${safeJson(activeId || '')};
     let currentWorkspaceFilter = ${safeJson(options.workspaceFilter || 'current')};
+    let currentDataSource = ${safeJson(options.dataSource || 'auto')};
     let currentWorkspaceName = ${safeJson(options.currentWorkspaceName || '')};
     let currentWorkspacePaths = ${safeJson(options.currentWorkspacePaths || [])};
     let currentSubagentFilter = 'all';
@@ -698,6 +719,13 @@ function getDashboardHtml(conversations, activeId, options = {}) {
     let isRefreshing = false;
     let refreshTimeout = null;
     let fileFilterQuery = '';
+
+    function syncSourceDropdown() {
+      const el = document.getElementById('sourceSelect');
+      if (el && currentDataSource) {
+        el.value = currentDataSource;
+      }
+    }
 
     window.addEventListener('message', event => {
       const msg = event.data;
@@ -725,7 +753,7 @@ function getDashboardHtml(conversations, activeId, options = {}) {
         if (selectedId === msg.conversationId) {
           isLoadingTimeline = false;
           currentTimeline = msg.timeline || [];
-          renderChart(currentTimeline);
+
           renderDetail();
         }
       } else if (msg && msg.type === 'telemetryUpdate') {
@@ -765,6 +793,10 @@ function getDashboardHtml(conversations, activeId, options = {}) {
         }
         if (msg.currentWorkspaceName !== undefined) {
           currentWorkspaceName = msg.currentWorkspaceName;
+        }
+        if (msg.dataSource) {
+          currentDataSource = msg.dataSource;
+          syncSourceDropdown();
         }
         if (msg.currentWorkspacePaths !== undefined) {
           currentWorkspacePaths = Array.isArray(msg.currentWorkspacePaths) ? msg.currentWorkspacePaths : [];
@@ -1136,7 +1168,7 @@ function getDashboardHtml(conversations, activeId, options = {}) {
           titleText = t;
         }
 
-        const srcPrefix = c.source ? (c.source === 'cli' ? '[CLI] ' : (c.source === 'ide' ? '[IDE] ' : '[Ext] ')) : '';
+        const srcPrefix = c.source ? (c.source === 'cli' ? '[CLI] ' : '[IDE] ') : '';
         opt.textContent = srcPrefix + wsPrefix + titleText + isAct + ' · ' + tokM + ' (' + hit + ' cache)';
         opt.title = srcPrefix + (wsPrefix ? wsPrefix : '') + fullTitle + isAct + ' — ' + (c.storageMB ? c.storageMB + 'MB · ' : '') + tokM + ' tok (' + (c.stats ? c.stats.cacheHitRate : 0) + '% cache)';
         if (c.id === selectedId) opt.selected = true;
@@ -1207,6 +1239,8 @@ function getDashboardHtml(conversations, activeId, options = {}) {
         return;
       }
 
+      const hasMultipleSources = new Set(CONVERSATIONS.map(x => x.source === 'cli' ? 'cli' : 'ide')).size > 1;
+
       function createConvRow(c, collapseOpts = null) {
         const isSel = c.id === selectedId;
         const isAct = c.id === currentActiveId;
@@ -1225,15 +1259,12 @@ function getDashboardHtml(conversations, activeId, options = {}) {
         const wsBadge = wsName && currentWorkspaceFilter === 'all'
           ? '<span class="inline-flex items-center gap-1 text-[9px] font-medium px-1.5 py-0.5 rounded bg-indigo-500/15 text-indigo-300 border border-indigo-500/30 shrink-0" title="Workspace: ' + escapeHtml(wsName) + '"><svg class="w-2.5 h-2.5 text-indigo-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z"/></svg>' + escapeHtml(wsName) + '</span>'
           : '';
-        const hasMultipleSources = new Set(CONVERSATIONS.map(x => x.source).filter(Boolean)).size > 1;
         let sourceBadge = '';
         if (c.source && (c.source === 'cli' || c.source === 'ide' || hasMultipleSources)) {
           if (c.source === 'cli') {
             sourceBadge = '<span class="inline-flex items-center gap-1 text-[9px] font-medium px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 shrink-0" title="Source: Antigravity CLI"><svg class="w-2.5 h-2.5 text-emerald-300 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M8 9l3 3-3 3m5 0h3M5 20h14a2 2 0 002-2V6a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>CLI</span>';
-          } else if (c.source === 'ide') {
-            sourceBadge = '<span class="inline-flex items-center gap-1 text-[9px] font-medium px-1.5 py-0.5 rounded bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 shrink-0" title="Source: Antigravity IDE"><svg class="w-2.5 h-2.5 text-cyan-300 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 5a1 1 0 011-1h14a1 1 0 011 1v2H4V5zm0 4h16v10a1 1 0 01-1 1H5a1 1 0 01-1-1V9z"/></svg>IDE</span>';
           } else {
-            sourceBadge = '<span class="inline-flex items-center gap-1 text-[9px] font-medium px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30 shrink-0" title="Source: Antigravity Extension"><svg class="w-2.5 h-2.5 text-amber-300 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M11 4a2 2 0 114 0v1a1 1 0 001 1h3a1 1 0 011 1v3a1 1 0 01-1 1h-1a2 2 0 100 4h1a1 1 0 011 1v3a1 1 0 01-1 1h-3a1 1 0 01-1-1v-1a2 2 0 10-4 0v1a1 1 0 01-1 1H7a1 1 0 01-1-1v-3a1 1 0 00-1-1H4a2 2 0 110-4h1a1 1 0 001-1V7a1 1 0 011-1h3a1 1 0 001-1V4z"/></svg>Ext</span>';
+            sourceBadge = '<span class="inline-flex items-center gap-1 text-[9px] font-medium px-1.5 py-0.5 rounded bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 shrink-0" title="Source: Antigravity IDE"><svg class="w-2.5 h-2.5 text-cyan-300 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 5a1 1 0 011-1h14a1 1 0 011 1v2H4V5zm0 4h16v10a1 1 0 01-1 1H5a1 1 0 01-1-1V9z"/></svg>IDE</span>';
           }
         }
 
@@ -1687,7 +1718,7 @@ function getDashboardHtml(conversations, activeId, options = {}) {
           return 'bg-amber-500/15 text-amber-300 border-amber-500/30';
         case 'md':
         case 'txt':
-          return 'bg-zinc-500/15 text-zinc-300 border-zinc-500/30';
+          return 'bg-zinc-500/15 text-[var(--vscode-editor-foreground,#f4f4f5)] border-zinc-500/30';
         case 'html':
         case 'css':
         case 'scss':
@@ -1705,15 +1736,18 @@ function getDashboardHtml(conversations, activeId, options = {}) {
       const ext = getFileExtension(filePath);
       const badgeCls = getFileBadgeClass(ext);
       const extBadge = ext ? ('<span class="text-[9px] px-1 py-0.2 rounded font-mono font-semibold uppercase border shrink-0 ' + badgeCls + '">' + escapeHtml(ext) + '</span>') : '';
-      const nameCls = isModified ? 'text-emerald-300 font-semibold' : 'text-zinc-200';
-      const borderHover = isModified ? 'hover:border-emerald-500/40' : 'hover:border-cyan-500/40';
+      const nameCls = isModified ? 'text-emerald-300 font-semibold' : 'text-[var(--vscode-editor-foreground,#f4f4f5)]';
+      const borderHover = isModified ? 'hover:border-emerald-500/40 hover:bg-emerald-500/5' : 'hover:border-cyan-500/40 hover:bg-cyan-500/5';
 
-      return '<div class="truncate p-1.5 inner-bg rounded-md border border-color ' + borderHover + ' flex items-center justify-between gap-1.5 transition-colors" title="' + escapeHtml(filePath) + '">' +
+      return '<div role="button" tabindex="0" data-file-path="' + escapeHtml(filePath) + '" class="file-item-clickable truncate p-1.5 inner-bg rounded-md border border-color ' + borderHover + ' flex items-center justify-between gap-1.5 transition-colors cursor-pointer group select-text" title="Click to open ' + escapeHtml(filePath) + ' in editor">' +
         '<div class="flex items-center gap-1.5 min-w-0 flex-1 truncate">' +
           extBadge +
-          '<span class="truncate ' + nameCls + '">' + base + '</span>' +
+          '<span class="truncate ' + nameCls + ' group-hover:underline">' + base + '</span>' +
         '</div>' +
-        '<span class="text-[9px] muted-color font-sans shrink-0 truncate max-w-[45%] text-right">' + escapeHtml(filePath) + '</span>' +
+        '<div class="flex items-center gap-1 shrink-0">' +
+          '<span class="text-[9px] muted-color font-sans truncate max-w-[40%] text-right">' + escapeHtml(filePath) + '</span>' +
+          '<svg class="w-3 h-3 text-zinc-500 group-hover:text-blue-400 shrink-0 transition-colors" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"/></svg>' +
+        '</div>' +
       '</div>';
     }
 
@@ -1817,7 +1851,7 @@ function getDashboardHtml(conversations, activeId, options = {}) {
               }
               if (anc.missing) {
                 const nameSpan = document.createElement('span');
-                nameSpan.className = 'text-zinc-300 font-medium';
+                nameSpan.className = 'text-[var(--vscode-editor-foreground,#f4f4f5)] font-medium';
                 nameSpan.textContent = anc.title;
                 breadcrumb.appendChild(nameSpan);
 
@@ -1987,7 +2021,8 @@ function getDashboardHtml(conversations, activeId, options = {}) {
 
       document.getElementById('chatBadge').textContent = s.modelName || 'gemini-3.8-flash';
       document.getElementById('chatMeta').textContent = 'ID: ' + conv.id + ' · Active: ' + (conv.lastModified ? new Date(conv.lastModified).toLocaleDateString() : 'Recent');
-      document.getElementById('grandTotalText').textContent = s.grandTotal.toLocaleString();
+      document.getElementById('grandTotalText').textContent = s.grandTotal.toLocaleString('en-US');
+      document.getElementById('grandTotalText').title = (s.grandTotal / 1_000_000).toFixed(1) + 'M tokens (' + s.grandTotal.toLocaleString('en-US') + ' raw)';
 
       if (conv.id === currentActiveId) {
         document.getElementById('activePill').classList.remove('hidden');
@@ -1996,25 +2031,17 @@ function getDashboardHtml(conversations, activeId, options = {}) {
       }
 
       const srcBadge = document.getElementById('sourceBadgeDetail');
-      const hasMultipleSources = new Set(CONVERSATIONS.map(x => x.source).filter(Boolean)).size > 1;
       if (srcBadge) {
-        if (conv.source && (conv.source === 'cli' || conv.source === 'ide' || hasMultipleSources)) {
-          srcBadge.classList.remove('hidden');
-          if (conv.source === 'cli') {
-            srcBadge.innerHTML = '<svg class="w-2.5 h-2.5 text-emerald-300 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M8 9l3 3-3 3m5 0h3M5 20h14a2 2 0 002-2V6a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg><span>CLI</span>';
-            srcBadge.className = 'inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold shrink-0 bg-emerald-500/20 text-emerald-300 border border-emerald-500/30';
-            srcBadge.title = 'Source: Antigravity CLI';
-          } else if (conv.source === 'ide') {
-            srcBadge.innerHTML = '<svg class="w-2.5 h-2.5 text-cyan-300 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 5a1 1 0 011-1h14a1 1 0 011 1v2H4V5zm0 4h16v10a1 1 0 01-1 1H5a1 1 0 01-1-1V9z"/></svg><span>IDE</span>';
-            srcBadge.className = 'inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold shrink-0 bg-cyan-500/20 text-cyan-300 border border-cyan-500/30';
-            srcBadge.title = 'Source: Antigravity IDE';
-          } else {
-            srcBadge.innerHTML = '<svg class="w-2.5 h-2.5 text-amber-300 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M11 4a2 2 0 114 0v1a1 1 0 001 1h3a1 1 0 011 1v3a1 1 0 01-1 1h-1a2 2 0 100 4h1a1 1 0 011 1v3a1 1 0 01-1 1h-3a1 1 0 01-1-1v-1a2 2 0 10-4 0v1a1 1 0 01-1 1H7a1 1 0 01-1-1v-3a1 1 0 00-1-1H4a2 2 0 110-4h1a1 1 0 001-1V7a1 1 0 011-1h3a1 1 0 001-1V4z"/></svg><span>Ext</span>';
-            srcBadge.className = 'inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold shrink-0 bg-amber-500/20 text-amber-300 border border-amber-500/30';
-            srcBadge.title = 'Source: Antigravity Extension';
-          }
+        const src = conv.source || 'extension';
+        srcBadge.classList.remove('hidden');
+        if (src === 'cli') {
+          srcBadge.innerHTML = '<svg class="w-2.5 h-2.5 text-emerald-300 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M8 9l3 3-3 3m5 0h3M5 20h14a2 2 0 002-2V6a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg><span>CLI</span>';
+          srcBadge.className = 'inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold shrink-0 bg-emerald-500/20 text-emerald-300 border border-emerald-500/30';
+          srcBadge.title = 'Source: Antigravity CLI';
         } else {
-          srcBadge.classList.add('hidden');
+          srcBadge.innerHTML = '<svg class="w-2.5 h-2.5 text-cyan-300 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 5a1 1 0 011-1h14a1 1 0 011 1v2H4V5zm0 4h16v10a1 1 0 01-1 1H5a1 1 0 01-1-1V9z"/></svg><span>IDE</span>';
+          srcBadge.className = 'inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold shrink-0 bg-cyan-500/20 text-cyan-300 border border-cyan-500/30';
+          srcBadge.title = 'Source: Antigravity IDE';
         }
       }
 
@@ -2041,6 +2068,7 @@ function getDashboardHtml(conversations, activeId, options = {}) {
       // Card 1: Context Window
       document.getElementById('kpiContext').textContent = formatTok(lastContext) + ' / ' + formatTok(contextLimit);
       document.getElementById('kpiContextSub').textContent = contextPct + '% Fill (' + formatTok(headroom) + ' left)';
+      document.getElementById('kpiContextSub').title = '';
 
       // Card 2: Cache Read
       document.getElementById('kpiCacheRead').textContent = formatTok(s.totalCached);
@@ -2054,7 +2082,7 @@ function getDashboardHtml(conversations, activeId, options = {}) {
 
       // Card 4: Model Output
       document.getElementById('kpiOutput').textContent = formatTok(s.totalOutput);
-      document.getElementById('kpiOutputSub').textContent = 'Avg ' + (s.avgOutput || 0).toLocaleString() + ' tok / call · ' + (s.thinkingRate || '0.0') + '% think';
+      document.getElementById('kpiOutputSub').textContent = 'Avg ' + (s.avgOutput || 0).toLocaleString('en-US') + ' tok / call · ' + (s.thinkingRate || '0.0') + '% think';
 
       // Token Composition 3-part Progress Bar & Legend
       const pctRead = (((s.totalCached || 0) / tot) * 100).toFixed(1);
@@ -2065,13 +2093,13 @@ function getDashboardHtml(conversations, activeId, options = {}) {
       document.getElementById('barCacheWrite').style.width = pctWrite + '%';
       document.getElementById('barOutput').style.width = pctOut + '%';
 
-      document.getElementById('legCacheRead').textContent = (s.totalCached || 0).toLocaleString() + ' tok';
+      document.getElementById('legCacheRead').textContent = (s.totalCached || 0).toLocaleString('en-US') + ' tok';
       document.getElementById('legCacheReadPct').textContent = pctRead + '%';
 
-      document.getElementById('legCacheWrite').textContent = (s.totalNonCached || 0).toLocaleString() + ' tok';
+      document.getElementById('legCacheWrite').textContent = (s.totalNonCached || 0).toLocaleString('en-US') + ' tok';
       document.getElementById('legCacheWritePct').textContent = pctWrite + '%';
 
-      document.getElementById('legOutput').textContent = (s.totalOutput || 0).toLocaleString() + ' tok';
+      document.getElementById('legOutput').textContent = (s.totalOutput || 0).toLocaleString('en-US') + ' tok';
       document.getElementById('legOutputPct').textContent = pctOut + '%';
 
       // Session Operations & Context Health (Issue #3 /context metrics)
@@ -2094,7 +2122,7 @@ function getDashboardHtml(conversations, activeId, options = {}) {
       const autonomy = prompts > 0 ? (replies / prompts).toFixed(1) : (replies > 0 ? replies.toFixed(1) : '1.0');
 
       const repliesEl = document.getElementById('actAssistantReplies');
-      if (repliesEl) repliesEl.textContent = replies.toLocaleString();
+      if (repliesEl) repliesEl.textContent = replies.toLocaleString('en-US');
       const promptsSubEl = document.getElementById('actUserPromptsSub');
       if (promptsSubEl) {
         promptsSubEl.textContent = prompts + ' prompt' + (prompts === 1 ? '' : 's') + ' · ' + autonomy + ' turns/prompt';
@@ -2102,18 +2130,18 @@ function getDashboardHtml(conversations, activeId, options = {}) {
       }
 
       const filesReadEl = document.getElementById('actFilesRead');
-      if (filesReadEl) filesReadEl.textContent = (act.filesReadCount || 0).toLocaleString();
+      if (filesReadEl) filesReadEl.textContent = (act.filesReadCount || 0).toLocaleString('en-US');
       const filesModSubEl = document.getElementById('actFilesModifiedSub');
       if (filesModSubEl) filesModSubEl.textContent = (act.filesModifiedCount || 0) + ' modified / created';
 
       const commandsEl = document.getElementById('actCommands');
-      if (commandsEl) commandsEl.textContent = (act.executedCommands || 0).toLocaleString();
+      if (commandsEl) commandsEl.textContent = (act.executedCommands || 0).toLocaleString('en-US');
       const toolsSubEl = document.getElementById('actTotalToolsSub');
-      if (toolsSubEl) toolsSubEl.textContent = (act.totalToolCalls || 0).toLocaleString() + ' total tool actions';
+      if (toolsSubEl) toolsSubEl.textContent = (act.totalToolCalls || 0).toLocaleString('en-US') + ' total tool actions';
 
       const imagesCount = act.analyzedImages || 0;
       const imagesEl = document.getElementById('actImages');
-      if (imagesEl) imagesEl.textContent = imagesCount.toLocaleString();
+      if (imagesEl) imagesEl.textContent = imagesCount.toLocaleString('en-US');
       const subsWebSubEl = document.getElementById('actSubagentsWebSub');
       if (subsWebSubEl) {
         subsWebSubEl.textContent = imagesCount === 1 ? '1 capture processed' : imagesCount + ' captures processed';
@@ -2137,14 +2165,14 @@ function getDashboardHtml(conversations, activeId, options = {}) {
       if (healthCeilEl) healthCeilEl.textContent = formatTok(ceilingTokens) + ' limit';
 
       const healthUsedEl = document.getElementById('contextHealthUsed');
-      if (healthUsedEl) healthUsedEl.textContent = usedTokens.toLocaleString();
+      if (healthUsedEl) healthUsedEl.textContent = usedTokens.toLocaleString('en-US');
 
       const healthFreeEl = document.getElementById('contextHealthFree');
-      if (healthFreeEl) healthFreeEl.textContent = freeTokens.toLocaleString();
+      if (healthFreeEl) healthFreeEl.textContent = freeTokens.toLocaleString('en-US');
 
       const healthMeterEl = document.getElementById('contextHealthMeter');
       const healthBadgeEl = document.getElementById('contextHealthStatusBadge');
-      const isBreakdownLoading = Boolean(isLoadingTimeline || (s.calls > 0 && ((!s.contextTimeline || s.contextTimeline.length === 0) || !s.activity)));
+      const isBreakdownLoading = Boolean(s.calls > 0 && !s.activity);
 
       if (isBreakdownLoading) {
         if (healthBadgeEl) {
@@ -2153,7 +2181,7 @@ function getDashboardHtml(conversations, activeId, options = {}) {
         }
         if (healthPctEl) healthPctEl.className = 'font-mono font-bold text-zinc-400';
         if (healthMeterEl) {
-          healthMeterEl.className = 'h-3 w-full bg-zinc-900/60 rounded-full overflow-hidden flex border border-color/80 relative transition-all duration-300 opacity-60 animate-pulse';
+          healthMeterEl.className = 'h-3 w-full inner-bg rounded-full overflow-hidden flex border border-color/80 relative transition-all duration-300 opacity-60 animate-pulse';
           healthMeterEl.title = 'Analyzing context allocation...';
         }
 
@@ -2200,7 +2228,7 @@ function getDashboardHtml(conversations, activeId, options = {}) {
         }
         if (healthPctEl) healthPctEl.className = 'font-mono font-bold text-rose-400';
         if (healthMeterEl) {
-          healthMeterEl.className = 'h-3 w-full bg-zinc-900 rounded-full overflow-hidden flex border border-rose-500/70 shadow-[0_0_8px_rgba(244,63,94,0.3)] relative transition-all duration-300';
+          healthMeterEl.className = 'h-3 w-full inner-bg rounded-full overflow-hidden flex border border-rose-500/70 shadow-[0_0_8px_rgba(244,63,94,0.3)] relative transition-all duration-300';
           healthMeterEl.title = 'Context Allocation: ' + usedPct + '% used (Compaction Alert)';
         }
       } else if (usedNum >= 60) {
@@ -2210,7 +2238,7 @@ function getDashboardHtml(conversations, activeId, options = {}) {
         }
         if (healthPctEl) healthPctEl.className = 'font-mono font-bold text-amber-400';
         if (healthMeterEl) {
-          healthMeterEl.className = 'h-3 w-full bg-zinc-900 rounded-full overflow-hidden flex border border-amber-500/60 relative transition-all duration-300';
+          healthMeterEl.className = 'h-3 w-full inner-bg rounded-full overflow-hidden flex border border-amber-500/60 relative transition-all duration-300';
           healthMeterEl.title = 'Context Allocation: ' + usedPct + '% used (Moderate Load)';
         }
       } else {
@@ -2220,7 +2248,7 @@ function getDashboardHtml(conversations, activeId, options = {}) {
         }
         if (healthPctEl) healthPctEl.className = 'font-mono font-bold text-emerald-400';
         if (healthMeterEl) {
-          healthMeterEl.className = 'h-3 w-full bg-zinc-900 rounded-full overflow-hidden flex border border-color/80 relative transition-all duration-300';
+          healthMeterEl.className = 'h-3 w-full inner-bg rounded-full overflow-hidden flex border border-color/80 relative transition-all duration-300';
           healthMeterEl.title = 'Context Allocation: ' + usedPct + '% used (Optimal)';
         }
       }
@@ -2282,32 +2310,32 @@ function getDashboardHtml(conversations, activeId, options = {}) {
       const segPrompts = document.getElementById('segPrompts');
       if (segPrompts) {
         segPrompts.style.width = promptsCeilPct + '%';
-        segPrompts.title = 'User Prompts: ~' + promptsTok.toLocaleString() + ' tok (' + promptsCeilPct + '% of ceiling)';
+        segPrompts.title = 'User Prompts: ~' + promptsTok.toLocaleString('en-US') + ' tok (' + promptsCeilPct + '% of ceiling)';
       }
       const segReplies = document.getElementById('segReplies');
       if (segReplies) {
         segReplies.style.width = repliesCeilPct + '%';
-        segReplies.title = 'Assistant Responses: ~' + repliesTok.toLocaleString() + ' tok (' + repliesCeilPct + '% of ceiling)';
+        segReplies.title = 'Assistant Responses: ~' + repliesTok.toLocaleString('en-US') + ' tok (' + repliesCeilPct + '% of ceiling)';
       }
       const segFiles = document.getElementById('segFiles');
       if (segFiles) {
         segFiles.style.width = filesCeilPct + '%';
-        segFiles.title = 'Codebase Files: ~' + filesTok.toLocaleString() + ' tok (' + filesCeilPct + '% of ceiling)';
+        segFiles.title = 'Codebase Files: ~' + filesTok.toLocaleString('en-US') + ' tok (' + filesCeilPct + '% of ceiling)';
       }
       const segCommands = document.getElementById('segCommands');
       if (segCommands) {
         segCommands.style.width = cmdCeilPct + '%';
-        segCommands.title = 'Executed Commands: ~' + cmdTok.toLocaleString() + ' tok (' + cmdCeilPct + '% of ceiling)';
+        segCommands.title = 'Executed Commands: ~' + cmdTok.toLocaleString('en-US') + ' tok (' + cmdCeilPct + '% of ceiling)';
       }
       const segImages = document.getElementById('segImages');
       if (segImages) {
         segImages.style.width = imgCeilPct + '%';
-        segImages.title = 'Analyzed Images: ~' + imgTok.toLocaleString() + ' tok (' + imgCeilPct + '% of ceiling)';
+        segImages.title = 'Analyzed Images: ~' + imgTok.toLocaleString('en-US') + ' tok (' + imgCeilPct + '% of ceiling)';
       }
       const segFree = document.getElementById('segFree');
       if (segFree) {
         segFree.style.width = freePct + '%';
-        segFree.title = 'Available Headroom: ' + freeTokens.toLocaleString() + ' tok (' + freePct + '% free)';
+        segFree.title = 'Available Headroom: ' + freeTokens.toLocaleString('en-US') + ' tok (' + freePct + '% free)';
       }
 
       // Micro-Legend Labels
@@ -2351,7 +2379,7 @@ function getDashboardHtml(conversations, activeId, options = {}) {
         const ltFreshEl = document.getElementById('metaLastFresh');
         if (ltFreshEl) ltFreshEl.textContent = '+' + formatTok(lt.fresh) + ' fresh';
         const ltOutEl = document.getElementById('metaLastOutput');
-        if (ltOutEl) ltOutEl.textContent = lt.output.toLocaleString() + ' tok (' + lt.thinking.toLocaleString() + ' thk)';
+        if (ltOutEl) ltOutEl.textContent = lt.output.toLocaleString('en-US') + ' tok (' + lt.thinking.toLocaleString('en-US') + ' thk)';
         const ltCompEl = document.getElementById('metaLastCompaction');
         if (ltCompEl) {
           if (lt.isCompacted) {
@@ -2475,7 +2503,7 @@ function getDashboardHtml(conversations, activeId, options = {}) {
         lastRenderedTimelineLen = 0;
         lastRenderedLastInput = null;
 
-        if (isLoadingTimeline || calls > 0) {
+        if (isLoadingTimeline) {
           if (loadingOverlay) {
             loadingOverlay.classList.remove('hidden');
             const txt = document.getElementById('chartLoadingText');
@@ -2685,22 +2713,31 @@ function getDashboardHtml(conversations, activeId, options = {}) {
       overlay.setAttribute('fill', 'transparent');
       overlay.style.cursor = 'crosshair';
 
-      overlay.addEventListener('mousemove', (e) => {
-        const rect = svg.getBoundingClientRect();
-        const mouseX = e.clientX - rect.left;
+      let lastNearest = null;
 
-        // Find nearest point
-        let nearest = points[0];
-        let minDist = Infinity;
-        for (const p of points) {
-          const dist = Math.abs(p.x - mouseX);
-          if (dist < minDist) {
-            minDist = dist;
-            nearest = p;
+      overlay.addEventListener('mousemove', (e) => {
+        const mouseX = (typeof e.offsetX === 'number' && e.offsetX >= 0)
+          ? e.offsetX
+          : (e.clientX - (svg.getBoundingClientRect ? svg.getBoundingClientRect().left : 0));
+
+        // Binary search for nearest point by X coordinate in O(log N)
+        let low = 0, high = points.length - 1;
+        while (low < high) {
+          const mid = (low + high) >> 1;
+          if (points[mid].x < mouseX) {
+            low = mid + 1;
+          } else {
+            high = mid;
           }
+        }
+        let nearest = points[low];
+        if (low > 0 && Math.abs(points[low - 1].x - mouseX) < Math.abs(nearest.x - mouseX)) {
+          nearest = points[low - 1];
         }
 
         if (!nearest) return;
+        if (nearest === lastNearest) return;
+        lastNearest = nearest;
 
         // Position trackers
         trackerGroup.style.display = 'block';
@@ -2723,29 +2760,47 @@ function getDashboardHtml(conversations, activeId, options = {}) {
         }
 
         const pctCeil = Math.round((pt.input / ceilingTokens) * 100);
-        document.getElementById('ttContext').textContent = pt.input.toLocaleString() + ' tok (' + pctCeil + '% of ' + formatTok(ceilingTokens) + ')';
-        const cachePct = pt.input > 0 ? Math.min(100, Math.round(((pt.cached || 0) / pt.input) * 100)) : 0;
-        document.getElementById('ttCached').textContent = (pt.cached || 0).toLocaleString() + ' tok (' + cachePct + '%)';
-        document.getElementById('ttFresh').textContent = '+' + (pt.fresh || 0).toLocaleString() + ' tok';
-        document.getElementById('ttOutput').textContent = (pt.output || 0).toLocaleString() + ' tok (' + (pt.thinking || 0).toLocaleString() + ' thk)';
+        document.getElementById('ttContext').textContent = pt.input.toLocaleString('en-US') + ' tok (' + pctCeil + '% of ' + formatTok(ceilingTokens) + ')';
 
-        // Position Floating Tooltip
-        const container = document.getElementById('chartContainer');
-        const cRect = container.getBoundingClientRect();
-        const tooltipW = 210;
+        const cachePct = pt.input > 0 ? Math.min(100, Math.round(((pt.cached || 0) / pt.input) * 100)) : 0;
+        document.getElementById('ttCached').textContent = (pt.cached || 0).toLocaleString('en-US') + ' tok (' + cachePct + '%)';
+        document.getElementById('ttFresh').textContent = '+' + (pt.fresh || 0).toLocaleString('en-US') + ' tok';
+        document.getElementById('ttOutput').textContent = (pt.output || 0).toLocaleString('en-US') + ' tok (' + (pt.thinking || 0).toLocaleString('en-US') + ' thk)';
+
+        // Position Floating Tooltip (pure arithmetic, zero forced DOM reflows on mousemove)
+        const tooltipW = 230;
+        const tooltipH = 125;
+        const containerW = w;
+        const containerH = h;
+
+        // Horizontal positioning: default to right of data point (+12px)
+        // If overflowing the right edge, flip to the left of the data point (-tooltipW - 12px)
         let tipX = nearest.x + 12;
-        if (tipX + tooltipW > cRect.width) {
+        if (tipX + tooltipW > containerW - 8) {
           tipX = nearest.x - tooltipW - 12;
         }
-        let tipY = Math.min(nearest.yContext - 10, cRect.height - 110);
-        if (tipY < 8) tipY = 8;
+        if (tipX < 8) tipX = 8;
+        if (tipX + tooltipW > containerW - 8) {
+          tipX = Math.max(8, containerW - tooltipW - 8);
+        }
 
-        tooltip.style.left = Math.max(8, tipX) + 'px';
-        tooltip.style.top = tipY + 'px';
+        // Vertical positioning:
+        // Position near point's context height, but strictly ensure the bottom never overflows containerH
+        let tipY = nearest.yContext - 12;
+        if (tipY + tooltipH > containerH - 8) {
+          tipY = containerH - tooltipH - 8;
+        }
+        if (tipY < 8) {
+          tipY = 8;
+        }
+
+        tooltip.style.left = Math.round(tipX) + 'px';
+        tooltip.style.top = Math.round(tipY) + 'px';
         tooltip.classList.remove('hidden');
       });
 
       overlay.addEventListener('mouseleave', () => {
+        lastNearest = null;
         trackerGroup.style.display = 'none';
         tooltip.classList.add('hidden');
       });
@@ -2792,16 +2847,67 @@ function getDashboardHtml(conversations, activeId, options = {}) {
           renderDetail();
         };
       }
+      const srcSelect = document.getElementById('sourceSelect');
+      if (srcSelect) {
+        srcSelect.onchange = e => {
+          currentDataSource = e.target.value;
+          try {
+            vscode.postMessage({ command: 'setDataSource', dataSource: currentDataSource });
+          } catch {}
+        };
+      }
+      function handleFileItemClick(e) {
+        if (window.getSelection && window.getSelection().toString().trim().length > 0) return;
+        const item = e.target.closest('.file-item-clickable');
+        if (!item) return;
+        const filePath = item.getAttribute('data-file-path');
+        if (filePath) {
+          try {
+            vscode.postMessage({ command: 'openFile', filePath });
+          } catch {}
+        }
+      }
+      function handleFileItemKeydown(e) {
+        if (e.key === 'Enter' || e.key === ' ') {
+          const item = e.target.closest('.file-item-clickable');
+          if (!item) return;
+          e.preventDefault();
+          const filePath = item.getAttribute('data-file-path');
+          if (filePath) {
+            try {
+              vscode.postMessage({ command: 'openFile', filePath });
+            } catch {}
+          }
+        }
+      }
+      const readList = document.getElementById('actDrawerReadList');
+      if (readList) {
+        readList.addEventListener('click', handleFileItemClick);
+        readList.addEventListener('keydown', handleFileItemKeydown);
+      }
+      const modList = document.getElementById('actDrawerModList');
+      if (modList) {
+        modList.addEventListener('click', handleFileItemClick);
+        modList.addEventListener('keydown', handleFileItemKeydown);
+      }
+      let fileFilterTimer = null;
       const fileFilterInput = document.getElementById('actFileFilterInput');
       if (fileFilterInput) {
         fileFilterInput.oninput = (e) => {
-          fileFilterQuery = (e.target.value || '').toLowerCase().trim();
-          renderDrawerFiles(fileFilterQuery);
+          clearTimeout(fileFilterTimer);
+          fileFilterTimer = setTimeout(() => {
+            fileFilterQuery = (e.target.value || '').toLowerCase().trim();
+            renderDrawerFiles(fileFilterQuery);
+          }, 80);
         };
       }
+      let searchTimer = null;
       const search = document.getElementById('searchInput');
       if (search) {
-        search.oninput = () => filterList();
+        search.oninput = () => {
+          clearTimeout(searchTimer);
+          searchTimer = setTimeout(() => filterList(), 80);
+        };
         search.onkeydown = e => {
           if (e.key === 'Escape') {
             search.value = '';
@@ -2812,6 +2918,7 @@ function getDashboardHtml(conversations, activeId, options = {}) {
     }
 
     bindEvents();
+    syncSourceDropdown();
     populateWorkspaceDropdown();
     populateDropdown();
     filterList();
@@ -2831,9 +2938,13 @@ function getDashboardHtml(conversations, activeId, options = {}) {
     }
 
     renderDetail();
+    let resizeFrame = null;
     window.onresize = () => {
-      const conv = CONVERSATIONS.find(c => c.id === selectedId);
-      if (conv && conv.stats) renderChart(conv.stats.contextTimeline, true);
+      if (resizeFrame) cancelAnimationFrame(resizeFrame);
+      resizeFrame = requestAnimationFrame(() => {
+        const conv = CONVERSATIONS.find(c => c.id === selectedId);
+        if (conv && conv.stats) renderChart(conv.stats.contextTimeline, true);
+      });
     };
   </script>
 </body>

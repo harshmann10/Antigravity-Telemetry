@@ -28,19 +28,11 @@ const analysisCache = new Map();
 // Map<string, { mtimeMs: number, size: number, walSignature: string, map: object }>
 const summariesCaches = new Map();
 
-// VS Code state store cache: cached parsing of state.vscdb (Antigravity IDE)
-let vscdbCache = {
-  mtimeMs: 0,
-  size: 0,
-  map: null
-};
-
 let cacheIsDirty = false;
 
 function clearAnalysisCache() {
   analysisCache.clear();
   summariesCaches.clear();
-  vscdbCache = { mtimeMs: 0, size: 0, map: null };
   cacheIsDirty = true;
 }
 
@@ -70,12 +62,7 @@ function dumpAnalysisCache() {
   }
   return {
     conversations,
-    summaries: Object.keys(summariesObj).length > 0 ? summariesObj : null,
-    vscdb: vscdbCache.map ? {
-      mtimeMs: vscdbCache.mtimeMs,
-      size: vscdbCache.size,
-      map: vscdbCache.map
-    } : null
+    summaries: Object.keys(summariesObj).length > 0 ? summariesObj : null
   };
 }
 
@@ -112,13 +99,6 @@ function loadAnalysisCache(cached) {
         }
       }
     }
-  }
-  if (cached.vscdb && typeof cached.vscdb === 'object' && cached.vscdb.map) {
-    vscdbCache = {
-      mtimeMs: cached.vscdb.mtimeMs || 0,
-      size: cached.vscdb.size || 0,
-      map: cached.vscdb.map
-    };
   }
   cacheIsDirty = false;
 }
@@ -321,60 +301,18 @@ function getInstallationRoots(preference, hostEditor) {
   const pref = preference || currentDataSource || 'auto';
 
   const userHome = os.homedir();
-  const extensionDir = path.join(userHome, '.gemini', 'antigravity');
-  const ideDir = path.join(userHome, '.gemini', 'antigravity-ide');
+  const antigravityDir = path.join(userHome, '.gemini', 'antigravity');
   const cliDir = path.join(userHome, '.gemini', 'antigravity-cli');
 
-  const candidateVscdb = [];
-  if (process.platform === 'win32' && process.env.APPDATA) {
-    candidateVscdb.push(
-      path.join(process.env.APPDATA, 'Antigravity IDE', 'User', 'globalStorage', 'state.vscdb'),
-      path.join(process.env.APPDATA, 'Antigravity', 'User', 'globalStorage', 'state.vscdb')
-    );
-  } else if (process.platform === 'darwin') {
-    candidateVscdb.push(
-      path.join(userHome, 'Library', 'Application Support', 'Antigravity IDE', 'User', 'globalStorage', 'state.vscdb'),
-      path.join(userHome, 'Library', 'Application Support', 'Antigravity', 'User', 'globalStorage', 'state.vscdb')
-    );
-  } else {
-    candidateVscdb.push(
-      path.join(userHome, '.config', 'Antigravity IDE', 'User', 'globalStorage', 'state.vscdb'),
-      path.join(userHome, '.config', 'Antigravity', 'User', 'globalStorage', 'state.vscdb'),
-      path.join(userHome, '.config', 'antigravity', 'User', 'globalStorage', 'state.vscdb')
-    );
-  }
-
-  let vscdbPath = '';
-  for (const cand of candidateVscdb) {
-    if (fs.existsSync(cand)) {
-      vscdbPath = cand;
-      break;
-    }
-  }
-  if (!vscdbPath && candidateVscdb.length > 0) {
-    vscdbPath = candidateVscdb[0];
-  }
-
-  const hasExtension = fs.existsSync(extensionDir);
-  const hasIde = fs.existsSync(ideDir);
+  const hasAntigravity = fs.existsSync(antigravityDir);
   const hasCli = fs.existsSync(cliDir);
 
   const ideRoot = {
     id: 'ide',
     name: 'Antigravity IDE',
-    antigravityDir: ideDir,
-    convDir: path.join(ideDir, 'conversations'),
-    summariesDb: path.join(ideDir, 'conversation_summaries.db'),
-    stateVscdb: fs.existsSync(vscdbPath) ? vscdbPath : null
-  };
-
-  const extensionRoot = {
-    id: 'extension',
-    name: 'Antigravity Extension',
-    antigravityDir: extensionDir,
-    convDir: path.join(extensionDir, 'conversations'),
-    summariesDb: path.join(extensionDir, 'conversation_summaries.db'),
-    stateVscdb: null
+    antigravityDir: antigravityDir,
+    convDir: path.join(antigravityDir, 'conversations'),
+    summariesDb: path.join(antigravityDir, 'conversation_summaries.db'),
   };
 
   const cliRoot = {
@@ -383,44 +321,26 @@ function getInstallationRoots(preference, hostEditor) {
     antigravityDir: cliDir,
     convDir: path.join(cliDir, 'conversations'),
     summariesDb: path.join(cliDir, 'conversation_summaries.db'),
-    stateVscdb: null
   };
 
   const roots = [];
 
-  if (pref === 'ide') {
-    if (hasIde) roots.push(ideRoot);
-  } else if (pref === 'extension') {
-    if (hasExtension) roots.push(extensionRoot);
+  if (pref === 'ide' || pref === 'extension') {
+    roots.push(ideRoot);
   } else if (pref === 'cli') {
     if (hasCli) roots.push(cliRoot);
   } else if (pref === 'all' || pref === 'both') {
-    if (hasIde) roots.push(ideRoot);
-    if (hasExtension) roots.push(extensionRoot);
+    roots.push(ideRoot);
     if (hasCli) roots.push(cliRoot);
   } else {
-    // pref === 'auto' -> strictly select the active host editor environment to prevent clutter
-    const target = hostEditor || detectRunningEnvironment();
-    if (target === 'ide' && hasIde) {
-      roots.push(ideRoot);
-    } else if (target === 'extension' && hasExtension) {
-      roots.push(extensionRoot);
-    } else if (hasIde && !hasExtension) {
-      roots.push(ideRoot);
-    } else if (hasExtension && !hasIde) {
-      roots.push(extensionRoot);
-    } else if (hasIde && hasExtension) {
-      // Both exist outside of an explicit host: prefer extension without merging
-      roots.push(extensionRoot);
-    }
+    // pref === 'auto'
+    roots.push(ideRoot);
   }
 
   // Fallback if roots is still empty
   if (roots.length === 0) {
-    if (hasIde) roots.push(ideRoot);
-    else if (hasExtension) roots.push(extensionRoot);
+    if (hasAntigravity) roots.push(ideRoot);
     else if (hasCli) roots.push(cliRoot);
-    else roots.push(extensionRoot);
   }
 
   return roots;
@@ -889,59 +809,6 @@ function parseVscdbTrajectorySummaries(buf) {
   return map;
 }
 
-function getVscdbSummaries(vscdbPath, sqliteBin) {
-  if (!vscdbPath || !sqliteBin) return null;
-  let stat = null;
-  try {
-    stat = fs.statSync(vscdbPath);
-  } catch {
-    return null;
-  }
-
-  if (vscdbCache.map &&
-    vscdbCache.mtimeMs === stat.mtimeMs &&
-    vscdbCache.size === stat.size) {
-    return vscdbCache.map;
-  }
-
-  try {
-    const sql = "SELECT value FROM ItemTable WHERE key = 'antigravityUnifiedStateSync.trajectorySummaries';";
-    const out = execSync(`"${sqliteBin}" "${vscdbPath}" "${sql}"`, { maxBuffer: 32 * 1024 * 1024 }).toString().trim();
-    if (!out) return {};
-    const buf = Buffer.from(out, 'base64');
-    const rawMap = parseVscdbTrajectorySummaries(buf);
-    const map = {};
-    for (const [id, s] of Object.entries(rawMap)) {
-      const wsInfo = parseWorkspaceInfo(s.workspaceUris);
-      map[id] = {
-        id,
-        title: s.title || 'Untitled Conversation',
-        stepCount: s.stepCount || 0,
-        lastModified: s.lastModified || stat.mtime.toISOString(),
-        workspaceUris: s.workspaceUris || '',
-        workspacePaths: wsInfo.workspacePaths,
-        workspaceName: wsInfo.workspaceName,
-        parentConversationId: '',
-        nestingDepth: 0,
-        agentName: '',
-        agentRole: '',
-        isSubagent: false,
-        killed: false,
-        source: 'ide'
-      };
-    }
-    vscdbCache = {
-      mtimeMs: stat.mtimeMs,
-      size: stat.size,
-      map
-    };
-    cacheIsDirty = true;
-    return map;
-  } catch {
-    return null;
-  }
-}
-
 function extractInDbWorkspaces(buf) {
   const wsUris = [];
   let offset = 0;
@@ -1110,6 +977,7 @@ function queryNewRows(sqliteBin, dbPath, lastIdx) {
 // Inspects the steps table in <id>.db across CLI, IDE, and Extension environments.
 function extractSessionActivity(dbPath, sqliteBin, antigravityDir, cId) {
   const result = {
+    activityVersion: 2,
     userPrompts: 0,
     assistantResponses: 0,
     executedCommands: 0,
@@ -1155,21 +1023,24 @@ function extractSessionActivity(dbPath, sqliteBin, antigravityDir, cId) {
       "instr(cast(step_payload as text), 'view_file') > 0 OR " +
       "instr(cast(step_payload as text), 'read_file') > 0 OR " +
       "instr(cast(step_payload as text), 'replace_file_content') > 0 OR " +
-      "instr(cast(step_payload as text), 'write_to_file') > 0" +
+      "instr(cast(step_payload as text), 'write_to_file') > 0 OR " +
+      "instr(cast(step_payload as text), 'edit_file') > 0 OR " +
+      "instr(cast(step_payload as text), 'write_file') > 0" +
     ");";
 
     const outFiles = execFileSync(sqliteBin, [dbPath, qFiles], { encoding: 'utf8', maxBuffer: 50 * 1024 * 1024, timeout: 5000, stdio: ['pipe', 'pipe', 'ignore'] });
     const readSet = new Set();
     const modSet = new Set();
-    const pathRegex = /"(?:AbsolutePath|TargetFile|filePath|file_path|target_file)":\s*"([^"]+)"/g;
+    const pathRegex = /"(?:AbsolutePath|TargetFile|filePath|file_path|target_file|Path|path|File|file)":\s*"([^"]+)"/g;
 
     for (const chunk of outFiles.split('\n')) {
       if (!chunk) continue;
       const isRead = chunk.includes('view_file') || chunk.includes('read_file');
-      const isMod = chunk.includes('replace_file_content') || chunk.includes('write_to_file');
+      const isMod = chunk.includes('replace_file_content') || chunk.includes('write_to_file') || chunk.includes('edit_file') || chunk.includes('write_file');
       let match;
       while ((match = pathRegex.exec(chunk)) !== null) {
         const raw = match[1].replace(/\\\\/g, '\\');
+        if (!raw || raw.startsWith('http://') || raw.startsWith('https://')) continue;
         const p = path.normalize(raw);
         if (isRead) readSet.add(p);
         if (isMod) modSet.add(p);
@@ -1238,7 +1109,7 @@ function analyzeConversation(dbPath, sqliteBin, prior, antigravityDir, cId) {
   }
 
   if (lines.length === 0) {
-    if (prior && (!prior.activity || prior.activity.assistantResponses === 0)) {
+    if (prior && (!prior.activity || prior.activity.assistantResponses === 0 || prior.activity.activityVersion !== 2)) {
       prior.activity = extractSessionActivity(dbPath, sqliteBin, effectiveAntigravityDir, effectiveCId);
       if (prior.activity.assistantResponses === 0 && prior.calls > 0) {
         prior.activity.assistantResponses = prior.calls;
@@ -1765,8 +1636,7 @@ function readAllTelemetry(options = {}) {
   const force = Boolean(options && options.force);
   if (force) {
     summariesCaches.clear();
-    vscdbCache = { mtimeMs: 0, size: 0, map: null };
-  }
+      }
   const dataSource = (options && options.dataSource) || currentDataSource;
   const hostEditor = options && options.hostEditor;
   const roots = getInstallationRoots(dataSource, hostEditor);
@@ -1789,8 +1659,7 @@ function readAllTelemetry(options = {}) {
         antigravityDir: cliDir,
         convDir: path.join(cliDir, 'conversations'),
         summariesDb: path.join(cliDir, 'conversation_summaries.db'),
-        stateVscdb: null
-      });
+              });
     }
   }
 
@@ -1807,16 +1676,6 @@ function readAllTelemetry(options = {}) {
         rootAvailable = true;
         overallCatalogAvailable = true;
         Object.assign(rootCatalog, summaries);
-      }
-    }
-    if (root.stateVscdb && fs.existsSync(root.stateVscdb)) {
-      const vscdbMap = getVscdbSummaries(root.stateVscdb, sqliteBin);
-      if (vscdbMap !== null) {
-        rootAvailable = true;
-        overallCatalogAvailable = true;
-        for (const [id, s] of Object.entries(vscdbMap)) {
-          if (!rootCatalog[id]) rootCatalog[id] = s;
-        }
       }
     }
     catalogsByRoot.set(root.id, rootCatalog);
@@ -1891,6 +1750,14 @@ function readAllTelemetry(options = {}) {
     let stats = null;
     if (entry && !changed && !force) {
       stats = entry.stats; // zero sqlite3 spawns
+      if (stats && (!stats.activity || stats.activity.activityVersion !== 2)) {
+        stats.activity = extractSessionActivity(fullPath, sqliteBin, root.antigravityDir, cId);
+        if (stats.activity.assistantResponses === 0 && stats.calls > 0) {
+          stats.activity.assistantResponses = stats.calls;
+        }
+        entry.stats = stats;
+        cacheIsDirty = true;
+      }
     } else {
       stats = analyzeConversation(fullPath, sqliteBin, (shrank || force) ? null : (entry ? entry.stats : null), root.antigravityDir, cId);
       if (!stats && entry) stats = entry.stats; // keep the last good reading
@@ -2047,8 +1914,7 @@ module.exports = {
   clearAnalysisCache,
   recyclePaths,
   extractSubagentRole,
-  getVscdbSummaries,
-  parseVscdbTrajectorySummaries,
+    parseVscdbTrajectorySummaries,
   extractInDbWorkspaces,
   extractInDbPrompt,
   extractInDbMetadata,

@@ -3,8 +3,6 @@
 .vscode/**
 node_modules/**
 scripts/**
-link-extensions.js
-unlink-extensions.js
 media/tailwind-input.css
 *.vsix
 .DS_Store

@@ -68,9 +68,9 @@ function extractChangelog(tagOrVersion, changelogPath = path.join(__dirname, '..
     });
   }
 
-  // Fallback to top section if no match found
+  // Fallback to latest released section (skipping [Unreleased]) if no match found
   if (!match) {
-    match = sections[0];
+    match = sections.find(s => !s.header.toLowerCase().includes('unreleased')) || sections[0];
   }
 
   // Clean trailing horizontal rules (---) and empty lines

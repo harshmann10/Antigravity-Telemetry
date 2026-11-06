@@ -10,10 +10,10 @@ This document serves as the authoritative technical reference for the internal d
 
 ## 1. Multi-Root Storage Architecture
 
-The extension unifies telemetry across three distinct Antigravity environments:
-1. **Antigravity Extension in VS Code**: Root at `%USERPROFILE%\.gemini\antigravity`, catalog at `conversation_summaries.db`.
-2. **Antigravity IDE (VS Code Fork)**: Root at `%USERPROFILE%\.gemini\antigravity-ide`, catalog in VS Code state store `%APPDATA%\Antigravity IDE\User\globalStorage\state.vscdb`.
-3. **Antigravity CLI (`agy`)**: Root at `%USERPROFILE%\.gemini\antigravity-cli`, catalog at `conversation_summaries.db`.
+The extension unifies telemetry across Antigravity environments:
+1. **Antigravity IDE & Extension**: Both use the standard root at `%USERPROFILE%\.gemini\antigravity`, catalog at `conversation_summaries.db`.
+2. **Antigravity CLI (`agy`)**: Root at `%USERPROFILE%\.gemini\antigravity-cli`, catalog at `conversation_summaries.db`.
+*(Note: Any legacy `~/.gemini/antigravity-ide` directory from pre-v2.6.0 is treated as user backup and is left untouched by the deletion engine.)*
 
 ### Storage Locations & Assets per Conversation:
 
@@ -21,7 +21,7 @@ The extension unifies telemetry across three distinct Antigravity environments:
 | :------------------------------------------------------------------------ | :----------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------ |
 | `%USERPROFILE%\.gemini\<root>\conversations\<id>.db`                      | SQLite database with `gen_metadata` (turns) and `steps` (actions) tables. Also `<id>.db-wal` and `<id>.db-shm`.                      | 1 MB – 30 MB per chat                             |
 | `%USERPROFILE%\.gemini\<root>\conversation_summaries.db`                  | Extension & CLI catalog table `conversation_summaries` listing conversation ID, title, timestamp, step count.                       | Global database                                   |
-| `%APPDATA%\Antigravity IDE\User\globalStorage\state.vscdb`                | IDE catalog table `ItemTable` storing Base64+protobuf trajectory summaries under key `antigravityUnifiedStateSync.trajectorySummaries`.| Global SQLite DB                                  |
+| `%APPDATA%\Antigravity IDE\User\globalStorage\state.vscdb`                | Legacy IDE catalog table `ItemTable` (pre-v2.6.0; superseded by `conversation_summaries.db`).            | Global SQLite DB                                  |
 | `<id>.db` tables `trajectory_metadata_blob` & `steps`                     | In-DB self-description fallback: workspace directory URIs (`trajectory_metadata_blob`) & initial user prompt (`steps`, idx=0).      | Live session fallback                             |
 | `%USERPROFILE%\.gemini\<root>\brain\<id>\`                                | Transcripts (`transcript.jsonl`, `transcript_full.jsonl`), `.system_generated/` logs, `.user_uploaded/` media, and `scratch/` files. | **10 MB – 100 MB+ per chat** (major disk consumer)|
 | `%USERPROFILE%\.gemini\<root>\annotations\<id>.pbtxt`                     | Protobuf text format annotation metadata.                                                                                            | Few KB                                            |
@@ -145,7 +145,7 @@ To extract the human-readable role (e.g. `image-generator`, `firefox_browser`, `
   - `not_fully_idle INTEGER`
   - `raw_summary BLOB` (contains subagent role in protobuf)
 
-### 2. Antigravity IDE State Store: `state.vscdb`
+### 2. Antigravity IDE State Store: `state.vscdb` *(Legacy pre-v2.6.0, superseded by conversation_summaries.db)*
 - **Table**: `ItemTable (key TEXT PRIMARY KEY, value TEXT)`
 - **Key**: `antigravityUnifiedStateSync.trajectorySummaries`
 - **Payload**: Base64 string containing serialized protobuf list of summaries:

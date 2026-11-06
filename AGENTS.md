@@ -84,6 +84,8 @@ Every row here has caused a real bug in production — keep these rules in mind:
 | **Backticks in dashboard template** | Node.js `SyntaxError` halts entire extension | Use plain text or string escapes |
 | **Checking `isRunning` before host check** | Background CLI jobs hijack editor active chat | Prioritize `runningHost > runningCli > idleHost > idleCli` |
 | **Discarding foreign CLI rows in backend** | "All Workspaces" view hides non-matching CLI runs | Ingest all roots; scope only in view getters |
+| **Coupling Context Health to turn timeline** | Decimated timeline array (`[]`) forces "Analyzing..." flash on old chat clicks | Check `s.calls > 0 && !s.activity`; activity counts are already in memory |
+| **Checking `calls > 0` for chart loading** | Inactive or delayed chats permanently show loading overlay | Check `isLoadingTimeline` only; dismiss overlay once fetch finishes |
 
 ---
 

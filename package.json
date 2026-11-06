@@ -2,7 +2,7 @@
   "name": "antigravity-telemetry",
   "displayName": "Antigravity Telemetry - Context & Token Monitor",
   "description": "Live context window usage, prompt cache hit rate, and token intelligence for Antigravity",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "publisher": "HarshMann",
   "license": "MIT",
   "icon": "media/icon.png",
@@ -62,19 +62,17 @@
           "enum": [
             "auto",
             "ide",
-            "extension",
             "cli",
             "all"
           ],
           "enumDescriptions": [
-            "Automatically detect based on active editor (Antigravity IDE or VS Code Extension) and include matching or running Antigravity CLI sessions",
-            "Antigravity IDE standalone application (~/.gemini/antigravity-ide)",
-            "Antigravity Extension in VS Code (~/.gemini/antigravity)",
+            "Automatically detect active editor and include matching or running Antigravity CLI sessions",
+            "Antigravity IDE / Editor sessions (~/.gemini/antigravity)",
             "Antigravity CLI terminal sessions (~/.gemini/antigravity-cli)",
-            "Merge conversations from all sources (Antigravity IDE, Extension, and CLI)"
+            "Merge conversations from all sources (Antigravity IDE and CLI)"
           ],
           "default": "auto",
-          "markdownDescription": "Source of Antigravity telemetry: 'auto' (detects active editor and matching/running CLI sessions), 'cli' (Antigravity CLI terminal sessions), 'ide' (Antigravity IDE standalone), 'extension' (Antigravity Extension in VS Code), or 'all' (merges all sources)."
+          "markdownDescription": "Source of Antigravity telemetry: 'auto' (detects active editor and matching/running CLI sessions), 'cli' (Antigravity CLI terminal sessions), 'ide' (Antigravity IDE / Editor sessions), or 'all' (merges all sources)."
         },
         "antigravity.enableCache": {
           "type": "boolean",

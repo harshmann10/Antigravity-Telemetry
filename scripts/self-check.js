@@ -18,7 +18,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { execSync } = require('child_process');
+const { execSync, execFileSync } = require('child_process');
 
 const reader = require('../telemetryReader');
 
@@ -1253,11 +1253,17 @@ function testChangelogExtraction() {
 
     check('extractChangelog function exported', typeof extractChangelog === 'function');
 
-    // Default extraction (latest section from user-facing CHANGELOG.md)
+    // Default extraction (latest section from user-facing CHANGELOG.md dynamically matching package.json)
+    const pkgVersion = require('../package.json').version;
     const latest = extractChangelog();
-    check('extracts latest section title', typeof latest.title === 'string' && latest.title.includes('1.2.0'), latest.title);
-    check('extracts latest section notes with markdown', typeof latest.notes === 'string' && latest.notes.includes('Context Health') && latest.notes.includes('Codebase Activity'), latest.notes.slice(0, 100));
+    check('extracts latest section title', typeof latest.title === 'string' && latest.title.includes(pkgVersion), latest.title);
+    check('extracts latest section notes with markdown', typeof latest.notes === 'string' && latest.notes.trim().length > 30, latest.notes.slice(0, 100));
     check('strips trailing horizontal rules', !latest.notes.endsWith('---'));
+
+    // Specific tag extraction (e.g. v1.2.0)
+    const v120 = extractChangelog('v1.2.0');
+    check('extracts specific v1.2.0 section by tag', v120.title.includes('1.2.0'), v120.title);
+    check('v1.2.0 notes contain feature categories', v120.notes.includes('Context Health') && v120.notes.includes('Codebase Activity'));
 
     // Specific tag extraction (e.g. v1.1.0)
     const v110 = extractChangelog('v1.1.0');
@@ -1310,13 +1316,13 @@ function testAntigravityIdeSupport() {
     const rootsBoth = reader.getInstallationRoots('both');
     check('both mode resolves installation roots', Array.isArray(rootsBoth) && rootsBoth.length >= 1);
     const rootsExt = reader.getInstallationRoots('extension');
-    check('extension mode resolves extension root', rootsExt.some(r => r.id === 'extension'));
+    check('extension mode resolves ide root', rootsExt.some(r => r.id === 'ide'));
     const rootsIde = reader.getInstallationRoots('ide');
     check('ide mode resolves ide root if present', rootsIde.length >= 0);
     const rootsAutoIde = reader.getInstallationRoots('auto', 'ide');
     check('auto with host ide resolves only ide', rootsAutoIde.length === 1 && rootsAutoIde[0].id === 'ide');
     const rootsAutoExt = reader.getInstallationRoots('auto', 'extension');
-    check('auto with host extension resolves only extension', rootsAutoExt.length === 1 && rootsAutoExt[0].id === 'extension');
+    check('auto with host extension resolves ide', rootsAutoExt.length === 1 && rootsAutoExt[0].id === 'ide');
 
     // Synthetic trajectorySummaries decoding (Base64 + double-nested protobuf)
     const innerSummaryBuf = Buffer.concat([
@@ -1500,8 +1506,36 @@ function testSessionOperationsAndActivity() {
         }
     }
 
+    // Synthetic fixture test: Path parameter, edit_file, write_file and url filtering
+    const sqliteBin = resolveSqlite();
+    if (sqliteBin) {
+        const testDir = fs.mkdtempSync(path.join(os.tmpdir(), "ag-act-test-"));
+        const actDbPath = path.join(testDir, "test-act.db");
+        execFileSync(sqliteBin, [actDbPath, "CREATE TABLE steps (idx integer primary key, step_type integer, step_payload text);"], { stdio: "ignore" });
+
+        execFileSync(sqliteBin, [actDbPath, 'INSERT INTO steps VALUES (1, 14, "hello");'], { stdio: "ignore" });
+        execFileSync(sqliteBin, [actDbPath, "INSERT INTO steps VALUES (2, 15, 'read_file {\"Path\":\"src/index.js\",\"StartLine\":1}');"], { stdio: "ignore" });
+        execFileSync(sqliteBin, [actDbPath, "INSERT INTO steps VALUES (3, 132, 'edit_file {\"Path\":\"src/app.ts\",\"Replacement\":\"foo\"}');"], { stdio: "ignore" });
+        execFileSync(sqliteBin, [actDbPath, "INSERT INTO steps VALUES (4, 15, 'write_file {\"Path\":\"dist/bundle.js\",\"Content\":\"test\"}');"], { stdio: "ignore" });
+        execFileSync(sqliteBin, [actDbPath, "INSERT INTO steps VALUES (5, 15, 'read_file {\"Path\":\"https://example.com/api\"}');"], { stdio: "ignore" });
+
+        const synAct = reader.extractSessionActivity(actDbPath, sqliteBin);
+        check("synthetic activity has version 2", synAct.activityVersion === 2);
+        check("synthetic activity extracted read_file with Path", synAct.filesRead.some(p => p.includes("src") && p.includes("index.js")));
+        check("synthetic activity extracted edit_file into filesModified", synAct.filesModified.some(p => p.includes("src") && p.includes("app.ts")));
+        check("synthetic activity extracted write_file into filesModified", synAct.filesModified.some(p => p.includes("dist") && p.includes("bundle.js")));
+        check("synthetic activity ignored https URL", !synAct.filesRead.some(p => p.startsWith("https:")));
+        check("synthetic activity filesReadCount is 1", synAct.filesReadCount === 1, synAct.filesReadCount);
+        check("synthetic activity filesModifiedCount is 2", synAct.filesModifiedCount === 2, synAct.filesModifiedCount);
+
+        try {
+            fs.unlinkSync(actDbPath);
+            fs.rmdirSync(testDir);
+        } catch (_) {}
+    }
+
     // Dashboard rendering test: Activity card and elements populated
-    const { getDashboardHtml } = require('../dashboardHtml');
+    const { getDashboardHtml } = require("../dashboardHtml");
     const vm = require('vm');
     const html = getDashboardHtml(allData.conversations, activeConv ? activeConv.id : '', {
         workspaceFilter: 'all',
@@ -1512,7 +1546,8 @@ function testSessionOperationsAndActivity() {
     check('dashboard html contains actToggleFilesBtn', html.includes('id="actToggleFilesBtn"'));
     check('dashboard html contains actFilesDrawer', html.includes('id="actFilesDrawer"'));
     check('dashboard html contains extVersionBadge', html.includes('id="extVersionBadge"'));
-    check('dashboard html displays extension version', html.includes('>v1.2.0<'));
+    const pkgVersion = require('../package.json').version;
+    check('dashboard html displays extension version', html.includes(`>v${pkgVersion}<`));
     const customVerHtml = getDashboardHtml([], '', { version: '9.9.9' });
     check('dashboard html accepts custom dynamic version', customVerHtml.includes('>v9.9.9<'));
 
@@ -1670,6 +1705,14 @@ function testSessionOperationsAndActivity() {
     // Dropdown optgroup separation & source badge tests
     check('dashboard html contains optgroup grouping', html.includes("appendGroup('Editor Sessions'") && html.includes("appendGroup('CLI Terminal Runs'"));
     check('dashboard html contains source badge check', html.includes("c.source === 'cli' || c.source === 'ide' || hasMultipleSources"));
+
+    // High-impact UI/UX refinements checks
+    check('dashboard html contains sourceBadgeDetail in Overview card', html.includes('id="sourceBadgeDetail"'));
+    check('dashboard html contains sourceSelect in header controls', html.includes('id="sourceSelect"'));
+    check('dashboard html contains file-item-clickable role button and data-file-path', html.includes('class="file-item-clickable') && html.includes('role="button"') && html.includes('data-file-path="'));
+    check('dashboard html contains select-text on chatTitle, chatMeta, and grandTotalText',
+        html.includes('id="chatTitle"') && html.includes('id="chatMeta"') && html.includes('id="grandTotalText"') && html.includes('select-text'));
+    check('dashboard html uses toLocaleString en-US for numbers', html.includes("toLocaleString('en-US')"));
 }
 
 // ---------------------------------------------------------------------------

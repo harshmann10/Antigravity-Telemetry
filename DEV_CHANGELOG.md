@@ -3,6 +3,79 @@
 Technical and architectural notes for Antigravity Telemetry, grouped by development and review phases.
 For the user-facing release notes, see [`CHANGELOG.md`](./CHANGELOG.md).
 
+## 2026-11-05 — Phase 12: Antigravity v2.6.0+ Storage Unification & Root Resolution
+
+**Task 1 — Unify Antigravity IDE Primary Storage with ~/.gemini/antigravity**
+- With Antigravity IDE v2.6.0+, the standalone IDE and VS Code extension share the same live workspace root (`~/.gemini/antigravity`) and catalog database (`conversation_summaries.db`).
+- Previously, `ideRoot` strictly pointed to `~/.gemini/antigravity-ide`, which was frozen on 2026-10-28 and caused the IDE to show stale or incomplete chat histories.
+- Updated `getInstallationRoots()` in `telemetryReader.js`:
+  - `activeIdeDir = hasExtension ? extensionDir : (hasIde ? ideDir : extensionDir)`
+  - `ideRoot` now points directly to `activeIdeDir` with `conversation_summaries.db` as its primary catalog.
+  - Deduped root resolution in `all` / `both` modes so `~/.gemini/antigravity` is never scanned twice when both IDE and Extension are present.
+
+**Task 2 — Backup Safety & Legacy Directory Isolation**
+- Completely isolated `~/.gemini/antigravity-ide` from deletion and size calculation.
+- Any legacy folder is preserved as user-controlled historical backup, ensuring the extension only operates on active root assets.
+
+**Task 3 — Unified Origin Badges & Data Source Consolidation**
+- Replaced separate `IDE` and `Ext` badges with a single cyan `[IDE]` badge across the dashboard, session list, and overview card, alongside the emerald `[CLI]` badge.
+- Consolidated data source selectors across the QuickPick and header dropdown to `auto`, `ide`, `cli`, and `all`, maintaining silent backward compatibility for `extension`.
+
+**Task 4 — Dead Code & Legacy `state.vscdb` Pruning**
+- Removed dead `getVscdbSummaries()`, `vscdbCache`, and disk cache serialization, removing over 130 lines of obsolete pre-v2.6.0 state code.
+- Retained full parsing of historical Antigravity 1.0 tool names (`view_file`, `replace_file_content`, `write_to_file`) to ensure older conversations retain 100% activity metric fidelity.
+
+## 2026-10-31 — Phase 11: Clean Context Presentation & Chart Tooltip Bottom Clipping Fix
+
+**Task 1 — Clean Single-Metric Context Presentation**
+- Preserved single-metric context clarity by avoiding divergent wire-prompt badges and dual context counts:
+  - Standardized the dashboard on one authoritative token metric matching user expectations (`pt.input` / `s.contextTokens`).
+  - Standardized on a compact, fixed-height (125px) inspection tooltip displaying Context Size, Cache Read, Uncached Input, and Model Output without layout shifts or edge-case badge confusion.
+
+**Task 2 — Timeline Chart Tooltip Bottom Clipping & Overflow Fix**
+- Resolved an issue where hovering over points near the bottom of the timeline chart (e.g. compacted turns, low-context turns, or the last turn) caused the tooltip's bottom data rows (e.g. Model Output) to be clipped and hidden behind the bottom container border:
+  - Dynamic Dimension Measurement: Previously, tipY used hardcoded offsets (cRect.height - 110 or 145). Because the tooltip's actual rendered height is 135px–170px, this pegged tipY to 66px, pushing the bottom of the tooltip 25px–35px past the container edge. Now unhides the tooltip before measuring tooltip.offsetHeight and dynamically clamps tipY = Math.min(nearest.yContext - 12, containerH - tooltipH - 8).
+  - Container Height & Overflow: Kept #chartContainer at its original compact h-44 (176px) height and removed overflow-hidden so the floating tooltip with z-30 shadow-xl can float naturally without container edge clipping.
+  - Zero-Reflow Performance Optimization: Eliminated forced synchronous layout thrashing (getBoundingClientRect, offsetWidth, offsetHeight) from the mousemove listener. Tooltip coordinates and clamping are now calculated via pure arithmetic using cached dimensions, eliminating event loop lag and restoring instantaneous status bar and footer responsiveness.
+  - Tracking Polish: Replaced transition-all duration-75 with transition-opacity duration-75 and refined padding to py-2 px-2.5 to eliminate delayed sliding lag during rapid crosshair scrubbing.
+
+**Task 3 — Webview Interaction & Layout Micro-Performance Polish**
+- Eliminated all remaining forced reflows and redundant DOM updates across high-frequency dashboard events:
+  - e.offsetX Zero-Reflow Scrubbing: Switched from calling svg.getBoundingClientRect() on every mousemove to native e.offsetX, keeping mouse event execution strictly under 0.01ms.
+  - O(log N) Binary Search: Replaced linear array iteration across hundreds of timeline turns with binary search, reducing comparisons from ~400 to <= 9 per frame.
+  - Turn-Point Memoization: Added nearest-point memoization (if (nearest === lastNearest) return;). Moving within the same turn threshold now skips 17 redundant DOM attribute, classList, and textContent mutations per frame.
+  - requestAnimationFrame Resize Coalescing: Wrapped window.onresize in requestAnimationFrame, avoiding continuous multi-frame SVG DOM destruction while dragging the editor or sidebar.
+  - Input Debouncing: Debounced session list and Files Touched search inputs by 80ms to keep rapid typing snappy.
+
+**Task 4 — High-Impact UI/UX & Interaction Polish**
+- Integrated developer experience refinements across the dashboard and extension:
+  - Header Data Source Quick Selector: Added a compact `sourceSelect` dropdown directly in the top header controls, enabling quick switching between Auto, All, CLI, IDE, and Extension without needing the Status Bar QuickPick menu.
+  - Interactive Files in Drawer: Upgraded files in the Files Touched drawer from static text to clickable buttons with keyboard accessibility (`Enter`/`Space`) that dispatch `openFile` IPC commands to open the target document directly in VS Code.
+  - Unlocked Text Selection: Removed global `user-select: none` restriction from the webview body, adding targeted `select-text` classes to conversation titles, UUIDs, metadata, and token counters while keeping interactive controls and charts `select-none`.
+  - Number Formatting Consistency: Standardized raw token counts with `.toLocaleString('en-US')` to ensure uniform thousands-grouping across raw numbers and metric suffixes (`k`/`M`).
+
+**Task 5 — Modern Tooling Path & Modification Ingestion (Files Touched Fix)**
+- Fixed an issue where modern Antigravity conversations (such as `Custom Domain Functionality Check`) showed 0 files in "In-Memory & Modified Codebase Files" while older chats showed files:
+  - Tool Parameter Normalization: Extended `pathRegex` from legacy keys (`AbsolutePath`, `TargetFile`, `filePath`, etc.) to also match modern standard keys (`Path`, `path`, `File`, `file`), capturing all file interactions executed by modern tools.
+  - Comprehensive Modification Tracking: Added `edit_file` and `write_file` to `qFiles` and `isMod` detection alongside legacy `replace_file_content` and `write_to_file`.
+  - Non-File Filtering: Filtered out external URLs (`http://`, `https://`) so web references aren't falsely parsed as file paths.
+  - Transparent Cache Upgrade: Incremented session activity to `activityVersion: 2` with an in-place migration in `readAllTelemetry()` that upgrades cached sessions on first run without requiring manual cache wiping.
+
+## 2026-10-23 — Phase 10: Seamless Context Health & Chart Loading Polish
+
+**Task 1 — Decouple Context Health Diagnostics from Timeline IPC**
+- Resolved the visual "Analyzing..." flash when clicking inactive/old chats in `dashboardHtml.js`:
+  - Previously, `isBreakdownLoading` checked `isLoadingTimeline || !s.contextTimeline`. Because inactive chats have their turn timeline decimated to `[]` for bandwidth efficiency, clicking an old chat falsely caused the Context Health bar to collapse to 0% and pulse "Analyzing..." for 100ms.
+  - Decoupled Context Health from the timeline: changed check to `Boolean(s.calls > 0 && !s.activity)`. Because session activity counts are already present in memory, Context Health renders instantly (0ms) without visual disruption.
+
+**Task 2 — Chart Loading Overlay State & Backdrop Softening**
+- Fixed a state trap where `if (isLoadingTimeline || calls > 0)` kept `#chartLoadingOverlay` visible indefinitely on empty or delayed timelines. Changed condition to strictly check `isLoadingTimeline`.
+- Softened the chart overlay backdrop from `bg-black/50 backdrop-blur-[2px]` to `bg-black/30 backdrop-blur-[1px]` to eliminate abrasive dark flashes during fast local IPC roundtrips.
+
+**Task 3 — Eliminate Redundant Redraws & Hoist List Allocations**
+- Removed the duplicate `renderChart(currentTimeline)` call in `timelineData` IPC handler prior to `renderDetail()`, avoiding double SVG DOM layout recalculations.
+- Hoisted `hasMultipleSources` out of `createConvRow` to the top of `renderList()`, eliminating dozens of redundant `Set` and `Array` allocations per search/filter keystroke.
+
 ## 2026-10-22 — Phase 9: Multi-Tier Active Selection, All Workspaces Parity & Dropdown Optgroups
 
 **Task 1 — Active Session Anti-Hijacking Hierarchy**

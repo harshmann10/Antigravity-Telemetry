@@ -253,6 +253,7 @@ function updateTelemetry(options = {}) {
           type: 'telemetryUpdate',
           data: payloadData,
           activeId: targetId,
+          dataSource: cfg.dataSource,
           currentWorkspaceName: getCurrentWorkspaceName(),
           currentWorkspacePaths: getCurrentWorkspaceFolders()
         });
@@ -392,7 +393,7 @@ function updateStatusBar() {
 
   const wsBadge = active.workspaceName ? ` \`[${active.workspaceName}]\`` : '';
   const agentPrefix = active.isSubagent ? `$(hubot) [${active.agentName || 'subagent'}] ` : '';
-  const sourceName = active.source === 'cli' ? 'Antigravity CLI' : (active.source === 'ide' ? 'Antigravity IDE' : (active.source === 'extension' ? 'Antigravity Extension' : ''));
+  const sourceName = active.source === 'cli' ? 'Antigravity CLI' : 'Antigravity IDE';
 
   md.appendMarkdown(`**${agentPrefix}${active.title}**${wsBadge}\n\n`);
   if (sourceName) {
@@ -490,7 +491,7 @@ async function showMenu() {
   const currentSourceSetting = getConfig().dataSource;
   const activeSourceName = currentSourceSetting === 'auto'
     ? `Auto (${host === 'ide' ? 'Antigravity IDE' : 'Antigravity Extension'})`
-    : (currentSourceSetting === 'cli' ? 'Antigravity CLI' : (currentSourceSetting === 'ide' ? 'Antigravity IDE' : (currentSourceSetting === 'extension' ? 'Antigravity Extension' : 'All Sources (Merged)')));
+    : (currentSourceSetting === 'cli' ? 'Antigravity CLI' : (currentSourceSetting === 'ide' ? 'Antigravity IDE' : 'All Sources (Merged)'));
 
   items.push({
     label: `$(database) Data Source: ${activeSourceName}...`,
@@ -551,7 +552,7 @@ async function promptSwitchDataSource() {
   const options = [
     {
       label: `${current === 'auto' ? '$(check) ' : ''}Auto (Active Editor & Active CLI)`,
-      description: `Automatically loads ${host === 'ide' ? 'Antigravity IDE' : 'Antigravity Extension'} and matching or running CLI sessions`,
+      description: 'Automatically loads Antigravity IDE and matching or running CLI sessions',
       value: 'auto'
     },
     {
@@ -561,17 +562,12 @@ async function promptSwitchDataSource() {
     },
     {
       label: `${current === 'ide' ? '$(check) ' : ''}Antigravity IDE`,
-      description: 'Show conversations from standalone Antigravity IDE (~/.gemini/antigravity-ide)',
+      description: 'Show conversations from Antigravity IDE (~/.gemini/antigravity)',
       value: 'ide'
     },
     {
-      label: `${current === 'extension' ? '$(check) ' : ''}Antigravity Extension`,
-      description: 'Show conversations from Antigravity Extension in VS Code (~/.gemini/antigravity)',
-      value: 'extension'
-    },
-    {
       label: `${current === 'all' ? '$(check) ' : ''}All Sources (Merged)`,
-      description: 'Merge conversations from all sources (Antigravity IDE, Extension, and CLI)',
+      description: 'Merge conversations from all sources (Antigravity IDE and CLI)',
       value: 'all'
     }
   ];
@@ -694,6 +690,7 @@ function openDashboard(selectedConvId) {
       type: 'telemetryUpdate',
       data: prepareConversationsForWebview(telemetryState.conversations, targetId),
       activeId: targetId,
+      dataSource: getConfig().dataSource,
       workspaceFilter: getConfig().workspaceFilter,
       currentWorkspaceName: getCurrentWorkspaceName(),
       currentWorkspacePaths: getCurrentWorkspaceFolders()
@@ -728,7 +725,7 @@ function openDashboard(selectedConvId) {
   const iconUri = mediaRoot ? currentPanel.webview.asWebviewUri(vscode.Uri.joinPath(mediaRoot, 'icon.png')).toString() : '';
   const nonce = Date.now().toString(36) + Math.random().toString(36).slice(2);
 
-  const pkgVersion = (extensionContext && extensionContext.extension && extensionContext.extension.packageJSON ? extensionContext.extension.packageJSON.version : '') || require('./package.json').version || '1.2.0';
+  const pkgVersion = (extensionContext && extensionContext.extension && extensionContext.extension.packageJSON ? extensionContext.extension.packageJSON.version : '') || (() => { try { return require('./package.json').version; } catch (_) { return ''; } })();
 
   currentPanel.webview.html = getDashboardHtml(
     prepareConversationsForWebview(telemetryState.conversations, targetId),
@@ -740,6 +737,7 @@ function openDashboard(selectedConvId) {
       version: pkgVersion,
       cspSource: currentPanel.webview.cspSource,
       deleteToRecycleBin: getConfig().deleteToRecycleBin,
+      dataSource: getConfig().dataSource,
       workspaceFilter: getConfig().workspaceFilter,
       currentWorkspaceName: getCurrentWorkspaceName(),
       currentWorkspacePaths: getCurrentWorkspaceFolders()
@@ -759,6 +757,48 @@ function openDashboard(selectedConvId) {
       }
     } else if (message.command === 'refresh') {
       updateTelemetry({ force: true });
+    } else if (message.command === 'setDataSource') {
+      const allowed = ['auto', 'ide', 'cli', 'all'];
+      if (allowed.includes(message.dataSource)) {
+        setDataSource(message.dataSource);
+        await vscode.workspace.getConfiguration('antigravity').update('dataSource', message.dataSource, vscode.ConfigurationTarget.Global);
+        updateTelemetry({ force: true });
+      }
+    } else if (message.command === 'openFile') {
+      const { filePath } = message;
+      if (filePath && typeof filePath === 'string') {
+        try {
+          let uri;
+          if (filePath.startsWith('file://')) {
+            uri = vscode.Uri.parse(filePath);
+          } else {
+            let targetPath = filePath;
+            if (!path.isAbsolute(targetPath) && vscode.workspace.workspaceFolders) {
+              for (const folder of vscode.workspace.workspaceFolders) {
+                const candidate = path.resolve(folder.uri.fsPath, targetPath);
+                if (fs.existsSync(candidate)) {
+                  targetPath = candidate;
+                  break;
+                }
+              }
+              if (!path.isAbsolute(targetPath) && vscode.workspace.workspaceFolders.length > 0) {
+                targetPath = path.resolve(vscode.workspace.workspaceFolders[0].uri.fsPath, targetPath);
+              }
+            }
+            uri = vscode.Uri.file(targetPath);
+          }
+          vscode.workspace.openTextDocument(uri).then(doc => {
+            vscode.window.showTextDocument(doc);
+          }, () => {
+            return vscode.commands.executeCommand('vscode.open', uri);
+          }).then(null, err => {
+            const msg = err && err.message ? err.message : String(err || 'File could not be opened');
+            vscode.window.showWarningMessage(`Could not open file "${filePath}": ${msg}`);
+          });
+        } catch (err) {
+          vscode.window.showWarningMessage(`Invalid file path: ${filePath}`);
+        }
+      }
     } else if (message.command === 'selectConversation' || message.command === 'getTimeline') {
       activeWebviewConvId = message.conversationId;
       const conv = telemetryState.conversations.find(c => c.id === message.conversationId);
@@ -861,21 +901,6 @@ function activate(context) {
         }
       }
 
-      // For Antigravity IDE, watch state.vscdb in globalStorage
-      if (root.stateVscdb && fs.existsSync(root.stateVscdb)) {
-        let vscdbDebounce = null;
-        const vscdbDir = path.dirname(root.stateVscdb);
-        try {
-          const vw = fs.watch(vscdbDir, (eventType, filename) => {
-            if (filename && !/^state\.vscdb/i.test(path.basename(filename))) return;
-            clearTimeout(vscdbDebounce);
-            vscdbDebounce = setTimeout(() => updateTelemetry(), 800);
-          });
-          activeWatchers.push(vw);
-        } catch (err) {
-          log(`Watcher error on ${vscdbDir}: ${err.message}`);
-        }
-      }
     }
   }
 
@@ -925,7 +950,7 @@ function activate(context) {
       }
       if (e.affectsConfiguration('antigravity.dataSource')) {
         setupWatchers();
-        updateTelemetry();
+        updateTelemetry({ force: true });
       } else if (e.affectsConfiguration('antigravity')) {
         updateTelemetry();
       }
