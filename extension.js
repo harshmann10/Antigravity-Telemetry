@@ -48,11 +48,13 @@ function getDetectedEditorEnvironment() {
 
 function getConfig() {
   const cfg = vscode.workspace.getConfiguration('antigravity');
+  const rawDs = cfg.get('dataSource', 'auto');
+  const dataSource = (rawDs === 'extension' || rawDs === 'both') ? (rawDs === 'both' ? 'all' : 'auto') : rawDs;
   return {
     deleteToRecycleBin: cfg.get('deleteToRecycleBin', true),
     workspaceFilter: cfg.get('workspaceFilter', 'current'),
     sqlitePath: cfg.get('sqlitePath', ''),
-    dataSource: cfg.get('dataSource', 'auto'),
+    dataSource,
     enableCache: cfg.get('enableCache', true)
   };
 }
@@ -71,14 +73,20 @@ function getCurrentWorkspaceName() {
 
 function getVisibleConversations(scope) {
   const filter = scope || getConfig().workspaceFilter;
-  if (filter === 'all') {
+  const ds = getConfig().dataSource;
+  if (filter === 'all' || ds === 'cli') {
     return telemetryState.conversations;
   }
   const currentFolders = getCurrentWorkspaceFolders();
   if (currentFolders.length === 0) {
     return telemetryState.conversations;
   }
-  return telemetryState.conversations.filter(c => conversationMatchesWorkspace(c, currentFolders));
+  const matches = telemetryState.conversations.filter(c => conversationMatchesWorkspace(c, currentFolders));
+  // If no chats matched current workspace, but we have CLI activity, surface them so status bar isn't empty
+  if (matches.length === 0 && telemetryState.conversations.some(c => c.source === 'cli')) {
+    return telemetryState.conversations.filter(c => c.source === 'cli');
+  }
+  return matches;
 }
 
 function getActiveConversation() {
@@ -824,6 +832,24 @@ function openDashboard(selectedConvId) {
 function activate(context) {
   extensionUri = context.extensionUri;
   extensionContext = context;
+
+  // Auto-migrate legacy dataSource settings ('extension' -> 'auto', 'both' -> 'all')
+  try {
+    const rawConfig = vscode.workspace.getConfiguration('antigravity');
+    const inspected = rawConfig.inspect('dataSource');
+    if (inspected) {
+      if (inspected.globalValue === 'extension') {
+        rawConfig.update('dataSource', 'auto', vscode.ConfigurationTarget.Global);
+      } else if (inspected.globalValue === 'both') {
+        rawConfig.update('dataSource', 'all', vscode.ConfigurationTarget.Global);
+      }
+      if (inspected.workspaceValue === 'extension') {
+        rawConfig.update('dataSource', 'auto', vscode.ConfigurationTarget.Workspace);
+      } else if (inspected.workspaceValue === 'both') {
+        rawConfig.update('dataSource', 'all', vscode.ConfigurationTarget.Workspace);
+      }
+    }
+  } catch { }
 
   // Restore persistent telemetry cache from local extension storage (< 50ms, 0 network bytes)
   try {

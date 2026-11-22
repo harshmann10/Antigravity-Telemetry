@@ -91,7 +91,12 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Publish to VS Code Marketplace
+        if: ${{ !inputs.draft }}
+        run: |
+          npx --yes @vscode/vsce publish --packagePath "${{ steps.vsix_asset.outputs.file }}" --oidc
+
       - name: Publish to Open VSX
         if: ${{ !inputs.draft }}
         run: |
-          npx ovsx publish "${{ steps.vsix_asset.outputs.file }}" --trusted-publishing
+          npx --yes ovsx publish "${{ steps.vsix_asset.outputs.file }}" --trusted-publishing

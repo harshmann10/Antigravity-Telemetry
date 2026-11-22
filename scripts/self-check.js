@@ -1379,6 +1379,10 @@ function testAntigravityCliSupport() {
     check('cli root points to antigravity-cli directory', rootsCli[0].antigravityDir.includes('antigravity-cli'));
     const rootsAll = reader.getInstallationRoots('all');
     check('all mode includes cli root', rootsAll.some(r => r.id === 'cli'));
+    // Auto-migration & legacy extension mode normalization in readAllTelemetry
+    const legacyExtTelem = reader.readAllTelemetry({ dataSource: 'extension' });
+    check('legacy extension data source auto-migrates and reads cli chats when installed',
+        legacyExtTelem.conversations.some(c => c.source === 'cli'));
 
     // findRootForConversation across roots
     const fakeCliConvId = 'c1111111-2222-3333-4444-555555555555';
@@ -1408,6 +1412,13 @@ function testAntigravityCliSupport() {
         reader.selectActiveConversation([idleHost, runningCli]).id === 'cli-running');
     check('selectActiveConversation prioritizes idle host editor over idle CLI',
         reader.selectActiveConversation([idleCli, idleHost]).id === 'host-1');
+    const recentIdleCli = { id: 'cli-recent', isSubagent: false, source: 'cli', isRunning: false, mtimeMs: 2000 };
+    const olderIdleHost = { id: 'host-old', isSubagent: false, source: 'extension', isRunning: false, mtimeMs: 1000 };
+    check('selectActiveConversation prioritizes recent idle CLI over older idle host',
+        reader.selectActiveConversation([recentIdleCli, olderIdleHost]).id === 'cli-recent');
+    const recentIdleHost = { id: 'host-recent', isSubagent: false, source: 'extension', isRunning: false, mtimeMs: 3000 };
+    check('selectActiveConversation prioritizes recent idle host over older idle CLI',
+        reader.selectActiveConversation([recentIdleCli, recentIdleHost]).id === 'host-recent');
     check('selectActiveConversation ignores running subagent in favor of human chat',
         reader.selectActiveConversation([subagent, idleHost]).id === 'host-1');
 
@@ -1709,6 +1720,8 @@ function testSessionOperationsAndActivity() {
     // High-impact UI/UX refinements checks
     check('dashboard html contains sourceBadgeDetail in Overview card', html.includes('id="sourceBadgeDetail"'));
     check('dashboard html contains sourceSelect in header controls', html.includes('id="sourceSelect"'));
+    check('dashboard html switches workspace filter to all when CLI is selected',
+        html.includes("currentDataSource === 'cli' && currentWorkspaceFilter === 'current'") && html.includes("currentWorkspaceFilter = 'all'"));
     check('dashboard html contains file-item-clickable role button and data-file-path', html.includes('class="file-item-clickable') && html.includes('role="button"') && html.includes('data-file-path="'));
     check('dashboard html contains select-text on chatTitle, chatMeta, and grandTotalText',
         html.includes('id="chatTitle"') && html.includes('id="chatMeta"') && html.includes('id="grandTotalText"') && html.includes('select-text'));

@@ -1613,8 +1613,22 @@ function selectActiveConversation(conversations) {
   if (runningHost) return runningHost;
   const running = conversations.find(c => !c.isSubagent && c.isRunning);
   if (running) return running;
+
   const hostChat = conversations.find(c => !c.isSubagent && c.source !== 'cli');
+  const cliChat = conversations.find(c => !c.isSubagent && c.source === 'cli');
+
+  if (hostChat && cliChat) {
+    const hostMtime = typeof hostChat.mtimeMs === 'number' ? hostChat.mtimeMs : 0;
+    const cliMtime = typeof cliChat.mtimeMs === 'number' ? cliChat.mtimeMs : 0;
+    // If CLI was modified strictly after host editor activity, surface the latest CLI activity
+    if (cliMtime > hostMtime) {
+      return cliChat;
+    }
+    return hostChat;
+  }
   if (hostChat) return hostChat;
+  if (cliChat) return cliChat;
+
   const anyNonSubagent = conversations.find(c => !c.isSubagent);
   if (anyNonSubagent) return anyNonSubagent;
   return conversations[0];
@@ -1637,7 +1651,9 @@ function readAllTelemetry(options = {}) {
   if (force) {
     summariesCaches.clear();
       }
-  const dataSource = (options && options.dataSource) || currentDataSource;
+  let dataSource = (options && options.dataSource) || currentDataSource;
+  if (dataSource === 'extension') dataSource = 'auto';
+  if (dataSource === 'both') dataSource = 'all';
   const hostEditor = options && options.hostEditor;
   const roots = getInstallationRoots(dataSource, hostEditor);
   const sqliteBin = getSqliteBinary();

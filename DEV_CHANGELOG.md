@@ -3,6 +3,25 @@
 Technical and architectural notes for Antigravity Telemetry, grouped by development and review phases.
 For the user-facing release notes, see [`CHANGELOG.md`](./CHANGELOG.md).
 
+## 2026-11-07 — Phase 13: Antigravity CLI Discovery & Active Selection Resolution
+
+**Task 1 — Idle Selection Recency Parity (Trap 3)**
+- Resolved a critical demotion trap in `selectActiveConversation()` where any idle host editor chat permanently masked fresh CLI activity on the status bar footer, even when the host chat was idle for weeks and CLI activity was recent.
+- Established recency comparison: when both host editor and CLI sessions are idle, if `cliChat.mtimeMs > hostChat.mtimeMs`, the latest CLI session is surfaced to the footer. If timestamps are missing or equal, host editor sessions remain default. Actively running sessions (`runningHost > runningCli`) continue to take absolute precedence.
+
+**Task 2 — Auto-Migration of Legacy Data Source Settings (Trap 2)**
+- Resolved an issue where users retaining legacy `"antigravity.dataSource": "extension"` (or `"both"`) in VS Code settings lost Antigravity CLI session discovery.
+- Implemented automatic zero-intervention configuration migration on extension startup: `activate()` inspects user and workspace settings and rewrites legacy `"extension"` to modern `"auto"` (and `"both"` to `"all"`).
+- Normalized legacy values at the entry points of `getConfig()` and `readAllTelemetry()`, keeping downstream watcher logic and directory discovery clean without scattering legacy checks across the codebase.
+
+**Task 3 — Workspace Scoping Fallback & Auto-Switch (Trap 1)**
+- In `dashboardHtml.js`: Switching the Data Source selector to `CLI` now automatically toggles `currentWorkspaceFilter` to `'all'`, preventing an empty list when CLI sessions occurred outside the active VS Code workspace folder.
+- In `getWorkspaceFilteredConversations()` and `getVisibleConversations()`: Added non-empty fallbacks so viewing CLI sessions never leaves the user with an empty list or dead status bar when current folder scoping yields zero matches.
+
+**Task 4 — CI/CD Marketplace OIDC Publishing & Non-Interactive Open VSX**
+- Configured automated publishing to the Visual Studio Marketplace via tokenless OpenID Connect (OIDC) (`@vscode/vsce publish --packagePath ... --oidc`) on release tags.
+- Added `--yes` flag to `npx ovsx publish` to eliminate interactive confirmation prompts and ensure non-interactive CI execution.
+
 ## 2026-11-05 — Phase 12: Antigravity v2.6.0+ Storage Unification & Root Resolution
 
 **Task 1 — Unify Antigravity IDE Primary Storage with ~/.gemini/antigravity**

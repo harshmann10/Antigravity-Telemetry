@@ -935,6 +935,26 @@ function getDashboardHtml(conversations, activeId, options = {}) {
       if (currentWorkspaceFilter === 'all') {
         return CONVERSATIONS;
       }
+      if (currentDataSource === 'cli') {
+        // When viewing CLI specifically, don't strand the user with an empty list if no CLI sessions match the current folder
+        const curNormPaths = (currentWorkspacePaths || []).map(normWorkspacePath).filter(Boolean);
+        const sep = '/';
+        const matches = curNormPaths.length === 0 ? CONVERSATIONS : CONVERSATIONS.filter(c => {
+          const paths = c.workspacePaths;
+          if (!Array.isArray(paths) || paths.length === 0) return false;
+          for (const rawP of paths) {
+            const normP = normWorkspacePath(rawP);
+            if (!normP) continue;
+            for (const cur of curNormPaths) {
+              if (normP === cur || cur.startsWith(normP + sep) || normP.startsWith(cur + sep)) {
+                return true;
+              }
+            }
+          }
+          return false;
+        });
+        return matches.length > 0 ? matches : CONVERSATIONS;
+      }
       if (currentWorkspaceFilter.startsWith('ws:')) {
         const targetWs = currentWorkspaceFilter.slice(3).toLowerCase();
         return CONVERSATIONS.filter(c => (c.workspaceName || '').toLowerCase() === targetWs);
@@ -2851,9 +2871,16 @@ function getDashboardHtml(conversations, activeId, options = {}) {
       if (srcSelect) {
         srcSelect.onchange = e => {
           currentDataSource = e.target.value;
+          if (currentDataSource === 'cli' && currentWorkspaceFilter === 'current') {
+            currentWorkspaceFilter = 'all';
+            const wsSel = document.getElementById('workspaceSelect');
+            if (wsSel) wsSel.value = 'all';
+          }
           try {
             vscode.postMessage({ command: 'setDataSource', dataSource: currentDataSource });
           } catch {}
+          filterList();
+          updateGlobalHeaders();
         };
       }
       function handleFileItemClick(e) {

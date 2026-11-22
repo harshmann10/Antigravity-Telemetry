@@ -139,7 +139,7 @@ Antigravity Telemetry provides true, verified cleanup:
 - **Unified All Mode**: Set `antigravity.dataSource: "all"` anytime to view sessions from all environments merged side-by-side with clear `IDE` and `CLI` visual badges and timestamp deduplication.
 - **Unified SQLite Catalog Integration**: Decodes session summaries directly from Antigravity's unified database (`conversation_summaries.db`), resolving titles, step counts, timestamps, subagent links, and workspace mappings.
 - **In-DB Self-Description Fallback**: In-flight or newly opened sessions in Antigravity IDE are automatically self-described using internal `trajectory_metadata_blob` and `steps` tables, ensuring live sessions are recognized immediately and never falsely marked as ghost chats.
-- **Intelligent 4-Tier Selection Priority**: Anti-hijacking hierarchy guarantees active VS Code / IDE chats are never superseded by background terminal commands, while active CLI tasks are immediately surfaced if the editor is idle.
+- **Intelligent 4-Tier Selection Priority**: Anti-hijacking hierarchy guarantees active VS Code / IDE chats are never superseded by background terminal commands (`runningHost > runningCli`). When both host and CLI sessions are idle, recency parity surfaces whichever session was active most recently (`cliChat.mtimeMs > hostChat.mtimeMs`), preventing weeks-old editor chats from masking fresh CLI work.
 - **Dropdown `<optgroup>` Organization**: Dynamically separates sessions into `Editor Sessions` and `CLI Terminal Runs` when multiple sources exist.
 - **Full "All Workspaces" Parity**: Switching to *All Workspaces* seamlessly surfaces both host and CLI runs across all projects without premature filtering.
 - **Workspace Scoping**: Automatically resolves each conversation's `workspace_uris` to real paths and scopes the status bar, history picker, and dashboard to your currently active project folder (supports case-insensitive path prefix matching).
@@ -167,7 +167,7 @@ Customize behavior in VS Code Settings (`Ctrl + ,` $\rightarrow$ search `Antigra
 
 | Setting | Default | Description |
 | :--- | :--- | :--- |
-| `antigravity.dataSource` | `"auto"` | Data source: `"auto"` (active editor + matching/running CLI), `"ide"`, `"extension"`, `"cli"`, or `"all"`. |
+| `antigravity.dataSource` | `"auto"` | Data source: `"auto"` (active editor + matching/running CLI), `"ide"`, `"cli"`, or `"all"`. |
 | `antigravity.enableCache` | `true` | Enable persistent disk caching for instant startup (< 50ms). When disabled, telemetry is freshly re-scanned from SQLite. |
 | `antigravity.deleteToRecycleBin` | `true` | Move conversation files to the Windows Recycle Bin instead of deleting them permanently. |
 | `antigravity.workspaceFilter` | `"current"` | Filter telemetry to the active workspace project (`"current"`) or show all (`"all"`). |

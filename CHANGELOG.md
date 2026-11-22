@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [Unreleased]
+
+### 🔄 Active CLI Recency Parity, Zero-Config Migration & Marketplace CI/CD
+
+> **Reliability & deployment update** introducing idle session recency parity, smart CLI workspace scoping auto-switch, automatic legacy settings migration, and automated VS Code Marketplace OIDC publishing.
+
+#### ⚡ Status Bar & Active Selection Recency Parity
+- **Idle Recency Parity**: When both host editor and Antigravity CLI sessions are idle, the status bar footer now prioritizes whichever session was active most recently (`cliChat.mtimeMs > hostChat.mtimeMs`). Prevents weeks-old idle host chats from permanently masking fresh terminal CLI activity. Actively running sessions continue to take top priority (`runningHost > runningCli`).
+
+#### 🎛️ Smart Workspace Scoping & Fallbacks
+- **Dashboard CLI Auto-Switch**: Switching the Data Source filter to `CLI` in the visual dashboard automatically sets workspace scoping to `All Workspaces`, preventing an empty session list when CLI commands are executed outside the active editor project.
+- **Scoping Fallbacks**: Added non-empty fallbacks across the extension host and webview so viewing CLI sessions never leaves the user with an empty drawer or dead status bar when folder scoping yields zero matches.
+
+#### ⚙️ Zero-Intervention Settings Auto-Migration
+- **Legacy Setting Auto-Upgrade**: On extension startup, automatically inspects user and workspace settings and safely rewrites legacy `"antigravity.dataSource": "extension"` to `"auto"` (and `"both"` to `"all"`), ensuring existing users never lose CLI session discovery upon upgrading.
+- **Defensive In-Memory Normalization**: Normalizes legacy setting values at data engine entry points (`getConfig()` and `readAllTelemetry()`) so downstream queries and file watchers never encounter unrecognized data source keys.
+
+#### 🚀 Release & CI/CD Automation
+- **VS Code Marketplace OIDC Publishing**: Configured automated publishing to the official Visual Studio Marketplace using OpenID Connect (OIDC) trusted publishing in GitHub Actions (`@vscode/vsce publish --oidc`).
+- **Non-Interactive Open VSX**: Added `--yes` flag to `ovsx publish` to prevent CI pipeline hangs on confirmation prompts.
+
+---
+
 ## [1.2.1] - 2026-11-06
 
 ### ⚡ Antigravity v2.6.0+ Storage Unification & Micro-Performance

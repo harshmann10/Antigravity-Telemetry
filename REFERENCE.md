@@ -34,15 +34,16 @@ The extension unifies telemetry across Antigravity environments:
 To determine which session drives the status bar and default webview detail view when multiple environments or background workers are present:
 1. **`runningHost`**: A running human conversation originating from the host editor (`source !== 'cli' && isRunning && !isSubagent`). Always holds absolute top priority.
 2. **`runningCli`**: A running human conversation originating from the CLI (`source === 'cli' && isRunning && !isSubagent`). Surfaced only when the host editor is idle.
-3. **`hostChat`**: The most recently modified idle conversation from the host editor (`source !== 'cli' && !isSubagent`). Prevents idle background terminal tasks from taking over editor focus.
+3. **Idle Selection with Recency Parity**: When both host editor and CLI sessions are idle, if `cliChat.mtimeMs > hostChat.mtimeMs`, the CLI session is surfaced because it represents the user's latest interaction. If the host editor was modified more recently or timestamps are absent/equal, `hostChat` is preferred.
 4. **Fallback**: Any non-subagent conversation, then the first entry in the list.
 
 ### Workspace Scoping & Filtering Architecture
 1. **Zero Backend Pruning**: `readAllTelemetry()` ingests and catalogs all conversations from all active roots without discarding foreign workspace entries. This guarantees that global views have complete state.
-2. **Extension Host Scoping**: `getVisibleConversations()` in `extension.js` filters `telemetryState.conversations` against `getCurrentWorkspaceFolders()` using `conversationMatchesWorkspace()` to drive the status bar and QuickPick.
+2. **Extension Host Scoping**: `getVisibleConversations()` in `extension.js` filters `telemetryState.conversations` against `getCurrentWorkspaceFolders()` using `conversationMatchesWorkspace()` to drive the status bar and QuickPick. When `dataSource === 'cli'` or when workspace scoping yields zero matches while CLI sessions exist, it surfaces CLI sessions so the status bar is never left blank.
 3. **Webview Interactive Scoping**: `getWorkspaceFilteredConversations()` in `dashboardHtml.js` dynamically applies `currentWorkspaceFilter`:
-   - `'current'`: Filters conversations by normalized path prefix matching the active VS Code workspace.
+   - `'current'`: Filters conversations by normalized path prefix matching the active VS Code workspace. When viewing CLI specifically, falls back to all CLI sessions if current folder scoping produces 0 matches.
    - `'all'`: Returns the full `CONVERSATIONS` array across all workspaces and roots (both Editor and CLI).
+   - Switching `#sourceSelect` to `CLI` automatically updates `currentWorkspaceFilter` to `'all'` in the webview to prevent an empty session list.
    - `'ws:<name>'`: Filters to a specific named workspace.
 
 ---

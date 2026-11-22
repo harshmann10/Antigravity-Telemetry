@@ -82,7 +82,9 @@ Every row here has caused a real bug in production — keep these rules in mind:
 | **Deleting catalog row first** | Locked DB leaves orphaned files with no catalog entry | Verify `existsSync` first, delete row last |
 | **Matching workspaces by folder name**| Renamed folder shows 0 chats; short name matches all | Match by normalized path prefix |
 | **Backticks in dashboard template** | Node.js `SyntaxError` halts entire extension | Use plain text or string escapes |
-| **Checking `isRunning` before host check** | Background CLI jobs hijack editor active chat | Prioritize `runningHost > runningCli > idleHost > idleCli` |
+| **Checking `isRunning` before host check** | Background CLI jobs hijack editor active chat | Prioritize `runningHost > runningCli` before idle chats |
+| **Demoting idle CLI chats behind stale host chats** | Weeks-old host chat sticks on footer over fresh CLI work | Prioritize `(cliMtime > hostMtime ? cliChat : hostChat)` between idle chats |
+| **Legacy `dataSource === 'extension'` setting** | Obsolete setting excludes CLI roots | Auto-migrate to `'auto'` on startup and normalize in `getConfig()` |
 | **Discarding foreign CLI rows in backend** | "All Workspaces" view hides non-matching CLI runs | Ingest all roots; scope only in view getters |
 | **Coupling Context Health to turn timeline** | Decimated timeline array (`[]`) forces "Analyzing..." flash on old chat clicks | Check `s.calls > 0 && !s.activity`; activity counts are already in memory |
 | **Checking `calls > 0` for chart loading** | Inactive or delayed chats permanently show loading overlay | Check `isLoadingTimeline` only; dismiss overlay once fetch finishes |
