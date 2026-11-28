@@ -85,9 +85,17 @@ function getDashboardHtml(conversations, activeId, options = {}) {
             <div class="flex items-center gap-2">
               <h1 class="text-sm font-semibold tracking-tight text-[var(--vscode-editor-foreground,#f4f4f5)]">Antigravity Telemetry</h1>
               <span id="extVersionBadge" class="px-1.5 py-0.2 rounded text-[10px] font-mono font-medium muted-color inner-bg border border-color" title="Antigravity Telemetry v${extVersion}">v${extVersion}</span>
-              <span class="inline-flex items-center px-1.5 py-0.2 rounded text-[10px] font-medium bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
-                <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 mr-1 animate-pulse"></span> Live
-              </span>
+              <a id="sponsorBtn"
+                href="https://github.com/sponsors/harshmann10"
+                target="_blank"
+                rel="noopener noreferrer"
+                title="Support Antigravity Telemetry on GitHub Sponsors"
+                class="group inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold text-pink-400 bg-pink-500/10 hover:bg-pink-500/20 active:scale-95 border border-pink-500/25 hover:border-pink-500/40 transition-all cursor-pointer no-underline shadow-sm">
+                <svg class="w-2.5 h-2.5 fill-current text-pink-400 transition-transform group-hover:scale-125" viewBox="0 0 24 24">
+                  <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/>
+                </svg>
+                <span>Sponsor</span>
+              </a>
             </div>
             <p class="text-[11px] muted-color">Total: <span id="headerTotalTokens" class="text-emerald-400 font-semibold">${(globalTokens / 1_000_000).toFixed(1)}M tok</span><span id="headerExcludedTokens" class="text-zinc-400 font-medium"></span> · Cache: <span id="headerHitRate" class="text-blue-400 font-semibold">${globalHitRate}%</span></p>
           </div>
@@ -181,6 +189,7 @@ function getDashboardHtml(conversations, activeId, options = {}) {
               <span id="diskBadge" class="px-2 py-0.5 rounded text-[10px] font-medium inner-bg border border-color muted-color" title="Disk space used by this conversation (SQLite DB + Brain transcripts/artifacts + Annotations)">
                 Disk: <span id="chatDiskVal" class="text-[var(--vscode-editor-foreground,#f4f4f5)] font-semibold">0 MB</span>
               </span>
+              <span id="quotaBadge" class="hidden inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-500/20 text-amber-300 border border-amber-500/30 shrink-0" title="Model quota allowance and countdown until reset"><svg class="w-2.5 h-2.5 text-amber-300 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg><span id="quotaBadgeVal">Quota: --</span></span>
             </div>
             <div id="subagentBreadcrumb" class="hidden text-xs muted-color mb-1 flex items-center gap-1.5 flex-wrap"></div>
             <div>
@@ -706,6 +715,7 @@ function getDashboardHtml(conversations, activeId, options = {}) {
     let currentDataSource = ${safeJson(options.dataSource || 'auto')};
     let currentWorkspaceName = ${safeJson(options.currentWorkspaceName || '')};
     let currentWorkspacePaths = ${safeJson(options.currentWorkspacePaths || [])};
+    let currentQuota = ${safeJson(options.quota || null)};
     let currentSubagentFilter = 'all';
     let currentTab = 'detail';
     let currentTimeline = [];
@@ -734,7 +744,7 @@ function getDashboardHtml(conversations, activeId, options = {}) {
           currentWorkspaceFilter = msg.workspaceFilter;
           const filtered = getFilteredConversations();
           if (filtered.length > 0 && !filtered.some(c => c.id === selectedId)) {
-            selectedId = filtered[0].id;
+            syncSelectedConversation(filtered[0].id);
           }
           populateWorkspaceDropdown();
           populateDropdown();
@@ -801,11 +811,25 @@ function getDashboardHtml(conversations, activeId, options = {}) {
         if (msg.currentWorkspacePaths !== undefined) {
           currentWorkspacePaths = Array.isArray(msg.currentWorkspacePaths) ? msg.currentWorkspacePaths : [];
         }
+        if (msg.quota !== undefined) {
+          currentQuota = msg.quota;
+        }
         if (!CONVERSATIONS.some(c => c.id === selectedId)) {
           const filtered = getFilteredConversations();
-          selectedId = currentActiveId && filtered.some(c => c.id === currentActiveId)
+          const nextId = currentActiveId && filtered.some(c => c.id === currentActiveId)
             ? currentActiveId
             : (filtered[0] ? filtered[0].id : (CONVERSATIONS[0] ? CONVERSATIONS[0].id : ''));
+          if (nextId) {
+            syncSelectedConversation(nextId);
+          } else {
+            selectedId = '';
+            isLoadingTimeline = false;
+          }
+        } else {
+          const selConv = CONVERSATIONS.find(c => c.id === selectedId);
+          if (selConv && ((selConv.stats && selConv.stats.contextTimeline && selConv.stats.contextTimeline.length > 0) || !selConv.stats || selConv.stats.calls === 0)) {
+            isLoadingTimeline = false;
+          }
         }
         populateWorkspaceDropdown();
         populateDropdown();
@@ -1226,17 +1250,27 @@ function getDashboardHtml(conversations, activeId, options = {}) {
       }
     }
 
-    function selectConv(id) {
+    function syncSelectedConversation(id) {
       selectedId = id;
       const conv = CONVERSATIONS.find(c => c.id === id);
-      const needsTimeline = Boolean(conv && conv.stats && ((!conv.stats.contextTimeline || conv.stats.contextTimeline.length === 0) || !conv.stats.activity) && conv.stats.calls > 0);
+      const hasTimeline = Boolean(conv && conv.stats && Array.isArray(conv.stats.contextTimeline) && conv.stats.contextTimeline.length > 0);
+      const needsTimeline = Boolean(conv && conv.stats && !hasTimeline && conv.stats.calls > 0);
+      const act = conv && conv.stats && conv.stats.activity;
+      const needsFiles = Boolean(act && (
+        (act.filesReadCount > 0 && (!act.filesRead || act.filesRead.length === 0)) ||
+        (act.filesModifiedCount > 0 && (!act.filesModified || act.filesModified.length === 0))
+      ));
       isLoadingTimeline = needsTimeline;
       try {
         vscode.postMessage({ command: 'selectConversation', conversationId: id });
-        if (needsTimeline) {
+        if (needsTimeline || needsFiles) {
           vscode.postMessage({ command: 'getTimeline', conversationId: id });
         }
       } catch {}
+    }
+
+    function selectConv(id) {
+      syncSelectedConversation(id);
       populateDropdown();
       renderDetail();
       if (currentTab === 'list') {
@@ -1967,10 +2001,16 @@ function getDashboardHtml(conversations, activeId, options = {}) {
                 '<span class="text-xs text-[var(--vscode-editor-foreground,#f4f4f5)] font-medium truncate" title="' + escapeHtml(ch.title || '') + '">' + escapeHtml(displayTask) + '</span>' +
                 '<span class="text-[10px] muted-color font-mono shrink-0">(' + escapeHtml(ch.id.slice(0, 8)) + ')</span>';
 
+              const subCeil = (ch.stats && ch.stats.ceilingTokens) || 256000;
+              const subUsed = (ch.stats && (ch.stats.currentContext || ch.stats.totalNonCached)) || cTok;
+              const subPct = Math.min(100, Math.round((subUsed / subCeil) * 1000) / 10);
+              const subHeadroomBadge = '<span class="px-1.5 py-0.2 rounded text-[10px] font-mono font-medium bg-cyan-500/15 text-cyan-300 border border-cyan-500/30" title="' + subUsed.toLocaleString() + ' / ' + subCeil.toLocaleString() + ' tokens in use">' + formatTok(subUsed) + ' / ' + formatTok(subCeil) + ' · ' + subPct.toFixed(1) + '%</span>';
+
               const right = document.createElement('div');
               right.className = 'flex items-center gap-2.5 shrink-0 text-xs font-mono';
               right.innerHTML = 
                 pillHtml +
+                subHeadroomBadge +
                 '<span class="text-zinc-400 text-[11px]">' + (ch.storageMB || '0.0') + ' MB</span>' +
                 '<span class="text-emerald-400 font-semibold">' + formatTok(cTok) + ' tok</span>' +
                 '<span class="text-[10px] muted-color">(' + (ch.stats ? ch.stats.calls : 0) + ' calls)</span>' +
@@ -2077,6 +2117,67 @@ function getDashboardHtml(conversations, activeId, options = {}) {
       }
       const diskEl = document.getElementById('chatDiskVal');
       if (diskEl) diskEl.textContent = (conv.storageMB || '0.0') + ' MB';
+
+      const quotaBadgeEl = document.getElementById('quotaBadge');
+      const quotaValEl = document.getElementById('quotaBadgeVal');
+      if (quotaBadgeEl && quotaValEl) {
+        let qBucket = null;
+        if (currentQuota && typeof currentQuota === 'object') {
+          if (currentQuota.remaining_fraction != null || currentQuota.remaining_percentage != null) {
+            qBucket = currentQuota;
+          } else {
+            const mName = (s && s.modelName) || (conv && conv.modelName) || '';
+            const is3p = Boolean(mName && !/gemini/i.test(mName));
+            qBucket = is3p
+              ? (currentQuota['3p-5h'] || currentQuota['gemini-5h'] || currentQuota['3p-weekly'] || currentQuota['gemini-weekly'])
+              : (currentQuota['gemini-5h'] || currentQuota['3p-5h'] || currentQuota['gemini-weekly'] || currentQuota['3p-weekly']);
+          }
+        }
+        if (qBucket && (qBucket.remaining_fraction != null || qBucket.remaining_percentage != null)) {
+          const qPct = qBucket.remaining_fraction != null
+            ? Math.round(Number(qBucket.remaining_fraction) * 100)
+            : Math.round(Number(qBucket.remaining_percentage));
+          let resetPart = '';
+          const resetVal = qBucket.reset_time || qBucket.reset_in_seconds || qBucket.reset_seconds;
+          if (resetVal !== null && resetVal !== undefined && resetVal !== '') {
+            const updatedAt = currentQuota && typeof currentQuota.updated_at === 'number' ? currentQuota.updated_at : 0;
+            const elapsedSecs = updatedAt > 0 ? Math.max(0, Math.floor((Date.now() - updatedAt) / 1000)) : 0;
+            let secs = 0;
+            if (typeof resetVal === 'number') {
+              if (resetVal > 1000000000000) secs = Math.floor((resetVal - Date.now()) / 1000);
+              else if (resetVal > 1000000000) secs = Math.floor(resetVal - Date.now() / 1000);
+              else secs = Math.floor(resetVal) - elapsedSecs;
+            } else if (typeof resetVal === 'string') {
+              const trimmed = resetVal.trim();
+              if (/^\d+$/.test(trimmed)) {
+                const num = parseInt(trimmed, 10);
+                if (num > 1000000000000) secs = Math.floor((num - Date.now()) / 1000);
+                else if (num > 1000000000) secs = Math.floor(num - Date.now() / 1000);
+                else secs = num - elapsedSecs;
+              } else {
+                const parsed = Date.parse(trimmed);
+                if (!isNaN(parsed)) secs = Math.floor((parsed - Date.now()) / 1000);
+              }
+            }
+            if (secs > 0) {
+              const m = Math.floor(secs / 60);
+              const h = Math.floor(m / 60);
+              const rm = m % 60;
+              if (h >= 24) {
+                const d = Math.floor(h / 24);
+                const rh = h % 24;
+                resetPart = ' (resets ' + (rh > 0 ? d + 'd ' + rh + 'h' : d + 'd') + ')';
+              } else {
+                resetPart = ' (resets ' + (h > 0 ? h + 'h ' + rm + 'm' : m + 'm') + ')';
+              }
+            }
+          }
+          quotaValEl.textContent = 'Quota: ' + qPct + '%' + resetPart;
+          quotaBadgeEl.classList.remove('hidden');
+        } else {
+          quotaBadgeEl.classList.add('hidden');
+        }
+      }
 
       // 4 Top KPI Cards
       const tot = s.grandTotal || 1;
@@ -2859,7 +2960,7 @@ function getDashboardHtml(conversations, activeId, options = {}) {
           currentWorkspaceFilter = e.target.value;
           const list = getFilteredConversations();
           if (list.length > 0 && !list.some(c => c.id === selectedId)) {
-            selectedId = list[0].id;
+            syncSelectedConversation(list[0].id);
           }
           populateDropdown();
           filterList();
@@ -2946,21 +3047,28 @@ function getDashboardHtml(conversations, activeId, options = {}) {
 
     bindEvents();
     syncSourceDropdown();
+
+    const initConv = CONVERSATIONS.find(c => c.id === selectedId) || CONVERSATIONS[0];
+    if (initConv && initConv.id !== selectedId) {
+      selectedId = initConv.id;
+    }
+
     populateWorkspaceDropdown();
     populateDropdown();
     filterList();
     updateGlobalHeaders();
 
-    const initConv = CONVERSATIONS.find(c => c.id === selectedId) || CONVERSATIONS[0];
-    const needsInitData = Boolean(
-      initConv && initConv.stats && 
-      ((!initConv.stats.contextTimeline || initConv.stats.contextTimeline.length === 0) || !initConv.stats.activity) && 
-      initConv.stats.calls > 0
-    );
-    if (needsInitData) {
-      isLoadingTimeline = true;
+    const initHasTimeline = Boolean(initConv && initConv.stats && Array.isArray(initConv.stats.contextTimeline) && initConv.stats.contextTimeline.length > 0);
+    const needsInitTimeline = Boolean(initConv && initConv.stats && !initHasTimeline && initConv.stats.calls > 0);
+    const initAct = initConv && initConv.stats && initConv.stats.activity;
+    const needsInitFiles = Boolean(initAct && (
+      (initAct.filesReadCount > 0 && (!initAct.filesRead || initAct.filesRead.length === 0)) ||
+      (initAct.filesModifiedCount > 0 && (!initAct.filesModified || initAct.filesModified.length === 0))
+    ));
+    if (needsInitTimeline || needsInitFiles) {
+      isLoadingTimeline = needsInitTimeline;
       try {
-        vscode.postMessage({ command: 'getTimeline', conversationId: selectedId });
+        vscode.postMessage({ command: 'getTimeline', conversationId: initConv.id });
       } catch {}
     }
 

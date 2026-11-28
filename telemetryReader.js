@@ -103,28 +103,45 @@ function loadAnalysisCache(cached) {
   cacheIsDirty = false;
 }
 
-// Prepares conversations payload for IPC transfer by stripping heavy contextTimeline
-// arrays from all inactive conversations. Only the currently selected conversation retains
-// its full turn timeline, saving 95%+ network bandwidth over Remote SSH connections.
-function prepareConversationsForWebview(conversations, selectedId) {
+// Prepares conversations payload for IPC transfer by stripping heavy arrays from inactive
+// conversations. `selectedId` always retains its full timeline and file lists. When
+// `options.timelineBudgetBytes > 0`, newest inactive conversations keep `contextTimeline`
+// up to that byte budget while still stripping `filesRead`/`filesModified` arrays.
+function prepareConversationsForWebview(conversations, selectedId, options = {}) {
   if (!Array.isArray(conversations)) return [];
+  const budget = (options && typeof options.timelineBudgetBytes === 'number' && options.timelineBudgetBytes > 0)
+    ? options.timelineBudgetBytes
+    : 0;
+  let remainingBudget = budget;
+
   return conversations.map(c => {
     if (c.id === selectedId) {
       return c;
     }
-    const hasTimeline = c.stats && c.stats.contextTimeline && c.stats.contextTimeline.length > 0;
+    const timeline = (c.stats && Array.isArray(c.stats.contextTimeline)) ? c.stats.contextTimeline : [];
+    const hasTimeline = timeline.length > 0;
     const hasFilesList = c.stats && c.stats.activity && (
       (c.stats.activity.filesRead && c.stats.activity.filesRead.length > 0) ||
       (c.stats.activity.filesModified && c.stats.activity.filesModified.length > 0)
     );
-    if (!hasTimeline && !hasFilesList) {
+
+    let keepTimeline = false;
+    if (hasTimeline && remainingBudget > 0) {
+      const tlBytes = Buffer.byteLength(JSON.stringify(timeline), 'utf8');
+      if (tlBytes <= remainingBudget) {
+        keepTimeline = true;
+        remainingBudget -= tlBytes;
+      }
+    }
+
+    if ((!hasTimeline || keepTimeline) && !hasFilesList) {
       return c;
     }
     return {
       ...c,
       stats: {
         ...c.stats,
-        contextTimeline: [],
+        contextTimeline: keepTimeline ? timeline : [],
         activity: c.stats.activity ? {
           ...c.stats.activity,
           filesRead: [],
@@ -274,7 +291,7 @@ function getSqliteBinary() {
   }
   for (const c of candidates) {
     try {
-      execSync(`"${c}" --version`, { stdio: 'ignore' });
+      execSync(`"${c}" --version`, { stdio: 'ignore', windowsHide: true });
       cachedSqlitePath = c;
       return c;
     } catch {
@@ -485,12 +502,12 @@ function getConversationSummaries(summariesDb, sqliteBin) {
     let rows = null;
     try {
       const sql = `SELECT conversation_id, ifnull(title,'') AS title, ifnull(preview,'') AS preview, ifnull(step_count,0) AS step_count, ifnull(last_modified_time,'') AS last_modified_time, ifnull(workspace_uris,'') AS workspace_uris, ifnull(parent_conversation_id,'') AS parent_conversation_id, ifnull(nesting_depth,0) AS nesting_depth, ifnull(agent_name,'') AS agent_name, ifnull(killed,0) AS killed, ifnull(status,'') AS status, ifnull(not_fully_idle,0) AS not_fully_idle, HEX(raw_summary) AS hex_raw FROM conversation_summaries ORDER BY last_modified_time DESC;`;
-      const out = execSync(`"${sqliteBin}" "${summariesDb}" -json "${sql}"`, { maxBuffer: 10 * 1024 * 1024 }).toString();
+      const out = execSync(`"${sqliteBin}" "${summariesDb}" -json "${sql}"`, { maxBuffer: 10 * 1024 * 1024, windowsHide: true }).toString();
       rows = JSON.parse(out);
     } catch {
       // Fallback for older schema without status or not_fully_idle columns
       const sqlBase = `SELECT conversation_id, ifnull(title,'') AS title, ifnull(preview,'') AS preview, ifnull(step_count,0) AS step_count, ifnull(last_modified_time,'') AS last_modified_time, ifnull(workspace_uris,'') AS workspace_uris, ifnull(parent_conversation_id,'') AS parent_conversation_id, ifnull(nesting_depth,0) AS nesting_depth, ifnull(agent_name,'') AS agent_name, ifnull(killed,0) AS killed, HEX(raw_summary) AS hex_raw FROM conversation_summaries ORDER BY last_modified_time DESC;`;
-      const out = execSync(`"${sqliteBin}" "${summariesDb}" -json "${sqlBase}"`, { maxBuffer: 10 * 1024 * 1024 }).toString();
+      const out = execSync(`"${sqliteBin}" "${summariesDb}" -json "${sqlBase}"`, { maxBuffer: 10 * 1024 * 1024, windowsHide: true }).toString();
       rows = JSON.parse(out);
     }
 
@@ -555,10 +572,10 @@ function getConversationSummaries(summariesDb, sqliteBin) {
       let out = '';
       try {
         const sql = `SELECT conversation_id || '${sep}' || replace(replace(ifnull(title,''),char(10),' '),char(13),'') || '${sep}' || replace(replace(ifnull(preview,''),char(10),' '),char(13),'') || '${sep}' || ifnull(step_count,0) || '${sep}' || ifnull(last_modified_time,'') || '${sep}' || ifnull(workspace_uris,'') || '${sep}' || ifnull(parent_conversation_id,'') || '${sep}' || ifnull(nesting_depth,0) || '${sep}' || ifnull(agent_name,'') || '${sep}' || ifnull(killed,0) || '${sep}' || ifnull(HEX(raw_summary),'') || '${sep}' || ifnull(status,'') || '${sep}' || ifnull(not_fully_idle,0) FROM conversation_summaries ORDER BY last_modified_time DESC;`;
-        out = execSync(`"${sqliteBin}" "${summariesDb}" "${sql}"`, { maxBuffer: 10 * 1024 * 1024 }).toString();
+        out = execSync(`"${sqliteBin}" "${summariesDb}" "${sql}"`, { maxBuffer: 10 * 1024 * 1024, windowsHide: true }).toString();
       } catch {
         const sqlBase = `SELECT conversation_id || '${sep}' || replace(replace(ifnull(title,''),char(10),' '),char(13),'') || '${sep}' || replace(replace(ifnull(preview,''),char(10),' '),char(13),'') || '${sep}' || ifnull(step_count,0) || '${sep}' || ifnull(last_modified_time,'') || '${sep}' || ifnull(workspace_uris,'') || '${sep}' || ifnull(parent_conversation_id,'') || '${sep}' || ifnull(nesting_depth,0) || '${sep}' || ifnull(agent_name,'') || '${sep}' || ifnull(killed,0) || '${sep}' || ifnull(HEX(raw_summary),'') FROM conversation_summaries ORDER BY last_modified_time DESC;`;
-        out = execSync(`"${sqliteBin}" "${summariesDb}" "${sqlBase}"`, { maxBuffer: 10 * 1024 * 1024 }).toString();
+        out = execSync(`"${sqliteBin}" "${summariesDb}" "${sqlBase}"`, { maxBuffer: 10 * 1024 * 1024, windowsHide: true }).toString();
       }
       const map = {};
       for (const line of out.split('\n')) {
@@ -956,7 +973,7 @@ function numField(fieldMap, tag) {
 // was rewritten, in which case the running totals must be rebuilt from scratch.
 function queryNewRows(sqliteBin, dbPath, lastIdx) {
   const sql = `SELECT count(*) || '#' || ifnull(max(idx),-1) FROM gen_metadata; SELECT idx, quote(data) FROM gen_metadata WHERE idx > ${lastIdx} ORDER BY idx ASC;`;
-  const out = execSync(`"${sqliteBin}" "${dbPath}" "${sql}"`, { maxBuffer: 128 * 1024 * 1024, stdio: ['pipe', 'pipe', 'ignore'] }).toString();
+  const out = execSync(`"${sqliteBin}" "${dbPath}" "${sql}"`, { maxBuffer: 128 * 1024 * 1024, stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true }).toString();
   const lines = out.split('\n').filter(l => l.trim().length > 0);
 
   let structural = null;
@@ -1007,7 +1024,7 @@ function extractSessionActivity(dbPath, sqliteBin, antigravityDir, cId) {
       "count(CASE WHEN instr(cast(step_payload as text), 'image/') > 0 OR instr(cast(step_payload as text), 'browser_screenshot') > 0 THEN 1 END) " +
       "FROM steps;";
 
-    const outCounts = execFileSync(sqliteBin, [dbPath, qCounts], { encoding: 'utf8', timeout: 5000, stdio: ['pipe', 'pipe', 'ignore'] }).trim();
+    const outCounts = execFileSync(sqliteBin, [dbPath, qCounts], { encoding: 'utf8', timeout: 5000, stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true }).trim();
     if (outCounts) {
       const parts = outCounts.split('|').map(n => parseInt(n, 10) || 0);
       result.userPrompts = parts[0] || 0;
@@ -1028,7 +1045,7 @@ function extractSessionActivity(dbPath, sqliteBin, antigravityDir, cId) {
       "instr(cast(step_payload as text), 'write_file') > 0" +
     ");";
 
-    const outFiles = execFileSync(sqliteBin, [dbPath, qFiles], { encoding: 'utf8', maxBuffer: 50 * 1024 * 1024, timeout: 5000, stdio: ['pipe', 'pipe', 'ignore'] });
+    const outFiles = execFileSync(sqliteBin, [dbPath, qFiles], { encoding: 'utf8', maxBuffer: 50 * 1024 * 1024, timeout: 5000, stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
     const readSet = new Set();
     const modSet = new Set();
     const pathRegex = /"(?:AbsolutePath|TargetFile|filePath|file_path|target_file|Path|path|File|file)":\s*"([^"]+)"/g;
@@ -1100,7 +1117,7 @@ function analyzeConversation(dbPath, sqliteBin, prior, antigravityDir, cId) {
   } else {
     let rawOut = '';
     try {
-      rawOut = execSync(`"${sqliteBin}" "${dbPath}" "SELECT idx, quote(data) FROM gen_metadata ORDER BY idx ASC;"`, { maxBuffer: 128 * 1024 * 1024, stdio: ['pipe', 'pipe', 'ignore'] }).toString();
+      rawOut = execSync(`"${sqliteBin}" "${dbPath}" "SELECT idx, quote(data) FROM gen_metadata ORDER BY idx ASC;"`, { maxBuffer: 128 * 1024 * 1024, stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true }).toString();
     } catch {
       return null;
     }
@@ -1163,8 +1180,10 @@ function analyzeConversation(dbPath, sqliteBin, prior, antigravityDir, cId) {
     const t1 = parsed.find(f => f.tag === 1);
     if (!t1 || t1.type !== 'message') continue;
 
+    const mLabel = t1.val.find(f => f.tag === 21);
     const m = t1.val.find(f => f.tag === 19);
-    if (m && m.type === 'string' && m.val) modelName = m.val;
+    if (mLabel && mLabel.type === 'string' && mLabel.val) modelName = mLabel.val;
+    else if (m && m.type === 'string' && m.val) modelName = m.val;
 
     const t4 = t1.val.find(f => f.tag === 4);
     if (!t4 || t4.type !== 'message') continue;
@@ -1554,7 +1573,7 @@ function deleteConversation(conversationId, options = {}) {
   const summariesDb = root.summariesDb || path.join(root.antigravityDir, 'conversation_summaries.db');
   if (failures.length === 0 && fs.existsSync(summariesDb)) {
     try {
-      const out = execSync(`"${sqliteBin}" "${summariesDb}" "DELETE FROM conversation_summaries WHERE conversation_id = '${safeId}'; SELECT changes();"`, { maxBuffer: 1024 * 1024 }).toString();
+      const out = execSync(`"${sqliteBin}" "${summariesDb}" "DELETE FROM conversation_summaries WHERE conversation_id = '${safeId}'; SELECT changes();"`, { maxBuffer: 1024 * 1024, windowsHide: true }).toString();
       const removed = parseInt(out.split('\n').map(l => l.trim()).filter(Boolean).pop(), 10) || 0;
       if (removed > 0) {
         deletedItems.push(`conversation_summaries entry: ${safeId}`);
@@ -1760,8 +1779,6 @@ function readAllTelemetry(options = {}) {
       || entry.mtimeMs !== stat.mtimeMs
       || entry.size !== stat.size
       || entry.walSignature !== walSignature;
-    // A shrunken file means rows were removed or the DB was rewritten: never patch incrementally.
-    const shrank = Boolean(entry && stat.size < entry.size);
 
     let stats = null;
     if (entry && !changed && !force) {
@@ -1775,7 +1792,9 @@ function readAllTelemetry(options = {}) {
         cacheIsDirty = true;
       }
     } else {
-      stats = analyzeConversation(fullPath, sqliteBin, (shrank || force) ? null : (entry ? entry.stats : null), root.antigravityDir, cId);
+      // Pass `prior` even if DB size shrank (e.g. harmless SQLite WAL checkpoint);
+      // analyzeConversation() runs queryNewRows() and rebuilds only if rows were deleted.
+      stats = analyzeConversation(fullPath, sqliteBin, force ? null : (entry ? entry.stats : null), root.antigravityDir, cId);
       if (!stats && entry) stats = entry.stats; // keep the last good reading
       if (!stats) continue;
       analysisCache.set(cId, {
@@ -1899,11 +1918,27 @@ function readAllTelemetry(options = {}) {
 
   const active = selectActiveConversation(convStatsList);
 
+  // Load quota cache if available from ~/.gemini/antigravity-cli/quota_cache.json (Zero-network local disk read)
+  let quota = null;
+  try {
+    const quotaPath = path.join(os.homedir(), '.gemini', 'antigravity-cli', 'quota_cache.json');
+    if (fs.existsSync(quotaPath)) {
+      const raw = fs.readFileSync(quotaPath, 'utf8');
+      const parsed = JSON.parse(raw);
+      if (parsed && (Date.now() - (parsed.updated_at || 0)) < 7200000) {
+        quota = parsed;
+      }
+    }
+  } catch {
+    // Non-critical, return null if unreadable
+  }
+
   return {
     conversations: convStatsList,
     active,
     catalogAvailable,
-    sqliteAvailable: true
+    sqliteAvailable: true,
+    quota
   };
 }
 

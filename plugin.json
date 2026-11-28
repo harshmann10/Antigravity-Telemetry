@@ -1,0 +1,15 @@
+{
+  "name": "antigravity-telemetry",
+  "version": "1.2.2",
+  "description": "Live context window usage, prompt cache acceleration, quota timers, and token intelligence for Antigravity CLI (agy).",
+  "logo": "media/icon.png",
+  "author": {
+    "name": "HarshMann",
+    "url": "https://github.com/harshmann10"
+  },
+  "homepage": "https://github.com/harshmann10/Antigravity-Telemetry",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/harshmann10/Antigravity-Telemetry"
+  }
+}

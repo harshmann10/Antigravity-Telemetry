@@ -1,0 +1,11 @@
+{
+  "antigravity-telemetry-setup": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "node ./bin/cli.js --setup-plugin",
+        "timeout": 5
+      }
+    ]
+  }
+}

@@ -170,3 +170,29 @@ When implementing any of the above improvements, all existing project invariants
 
 ### 7.4 Resize Coalescing
 - **Implementation**: `requestAnimationFrame` cancels and coalesces rapid `window.onresize` events into a single repaint aligned with monitor V-Sync.
+
+---
+
+## 8. Terminal UI/UX Standards & Subagent Context Headroom Badges
+
+### 8.1 Terminal Box-Drawing Charset
+To ensure crisp, cross-platform terminal rendering without distortion across Windows Terminal, WezTerm, Alacritty, and tmux:
+- **Borders**: Standard Unicode box characters (`┌`, `─`, `┐`, `│`, `├`, `┤`, `└`, `┘`).
+- **Progress Bars**:
+  - Ambient Statusline: Block glyphs `▰▰▰▱▱▱` with ANSI emerald/amber/red progression.
+  - Diagnostic Card: Shaded blocks `████░░░░` with fixed 36-column alignment.
+- **Visual String Length**: Must strip ANSI codes (`\x1b[...m`) before calculating line padding (`padLine`), preventing jagged box borders.
+
+### 8.2 Subagent Context Headroom Badges
+- **Visual Pill**: `[ 42.1k / 256k · 16.4% ]`
+- **Location**:
+  - **CLI Diagnostic Report**: Rendered directly next to subagent branch indicators (`└─ 🤖 DeepCoder [RUNNING] [ 42.1k / 256k · 16.4% ]`).
+  - **Webview Subagents Drawer**: Added to each subagent row (`subHeadroomBadge`) with cyan border styling (`bg-cyan-500/15 text-cyan-300 border-cyan-500/30`).
+- **Value**: Instantly informs developers when a child subagent is about to hit its working ceiling, preventing unexpected worker termination.
+
+### 8.3 Quota & Reset Timer Pill
+- **Visual Pill**: `⏳ Quota: 74% (resets in 42m)`
+- **Location**:
+  - **Statusline**: Integrated into the single-line powerline footer.
+  - **CLI Report**: Prominently displayed under the Hero Context Health Bar.
+  - **Webview Header**: `#quotaBadge` alongside `#diskBadge` in the Overview Card.

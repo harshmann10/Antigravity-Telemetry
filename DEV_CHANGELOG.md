@@ -3,6 +3,57 @@
 Technical and architectural notes for Antigravity Telemetry, grouped by development and review phases.
 For the user-facing release notes, see [`CHANGELOG.md`](./CHANGELOG.md).
 
+## 2026-11-29 — Phase 14.2: Pre-Release Reliability, Budgeted IPC & Standalone CLI Independence
+
+- **Extension Sync & Cache Stability (`extension.js`, `telemetryReader.js`)**:
+  - Split `updateTelemetry` `force` into `forceScan` (bypass `analysisCache`, reserved strictly for manual Refresh) and `forcePost` (re-post `telemetryState` to the webview without SQLite scans on `onDidChangeViewState` and `antigravity.dataSource` config changes).
+  - Updated `prepareConversationsForWebview()` with budgeted timeline delivery (`300 KB` local / `128 KB` Remote SSH via `extension.js`, `0` default when omitted) while still stripping `filesRead`/`filesModified` arrays from inactive chats.
+  - Removed the `shrank` (`stat.size < entry.size`) full-rebuild bypass so harmless SQLite WAL checkpoints remain incremental via `queryNewRows()`, added `quota` to `computeTelemetrySignature()`, and moved `scheduleSaveCache()` outside `if (hasChanged || forcePost || forceScan)`.
+- **Webview Loading, Tab Preservation & Quota (`dashboardHtml.js`)**:
+  - Extracted `syncSelectedConversation()` so workspace filter / fallback selection loads timelines without yanking users off the `List` tab, fixed `initConv` fallback ID mismatch (and moved `initConv` resolution before `populateDropdown()`/`filterList()`), separated `isLoadingTimeline` from silent drawer hydration (checking both `filesReadCount` and `filesModifiedCount`), and fixed `getTimeline` replies when panel visibility fluctuates.
+  - Fixed `#quotaBadge` reading `s.modelName` (for `3p-5h`), epoch seconds, numeric strings, and relative-only elapsed drift.
+- **Standalone CLI Cache, Subagents & Upgrade Hygiene (`bin/cli.js`, `telemetryReader.js`)**:
+  - Persists standalone `~/.gemini/antigravity-cli/telemetry-cache.json` atomically via PID-unique `.tmp` files (`telemetry-cache.${process.pid}.tmp`), picks the freshest cache by `mtimeMs`, triggers detached `--refresh-cache` (`windowsHide: true` + `windowsHide: true` on all `telemetryReader.js` `sqlite3` subprocesses, and a `'running'`/`'done'` lockfile with 30s in-flight / 5s post-completion cooldown) on `statusline` miss/staleness, deduplicates active subagents from `summaries` via `Set`, and updates stale `antigravity-telemetry` `statusLine` paths on plugin upgrade.
+- **Status Bar Tooltip, QuickPick & Packaging Polish (`extension.js`, `.vscodeignore`)**: Added headroom, Quota, and 1-click `[Dashboard]` / `[Refresh]` command links to the tooltip; aligned QuickPick Refresh with `forceScan: true`; removed stale `"Extension"` copy; excluded `CLI_PLAN.md` and `PRE_RELEASE_FIX_PLAN.md` from `.vscodeignore`.
+- **Verification**: Added Section 16 to `scripts/self-check.js`; all **384** tests pass with 0 failures.
+
+## 2026-11-26 — Phase 14.1: CLI Statusline Non-Blocking Cache, Fail-Safe & Model Ceiling Calibration
+
+- **Removed Blocking SQLite Scan from `statusline`**: Replaced synchronous `telemetryReader.readAllTelemetry()` (~20s cold) in `bin/cli.js` statusline mode with `loadFastTelemetryCache()` (< 15ms, 0 SQLite queries reading VS Code's `telemetry-cache.json`), resolving `agy` statusline timeout kills (`exit status 1 (stderr: )`).
+- **Auto-Routing & Zero-Exit-1 Fail-Safe**: Added `!process.stdin.isTTY` auto-detection to route piped invocations to `statusline` automatically, plus top-level `try/catch` and `uncaughtException` handlers guaranteeing `exit 0` (`⚡ Telemetry Active`) so `agy`'s 30-failure auto-disable penalty never triggers.
+- **Model-Aware Working Ceiling Calibration (`resolveWorkingCeiling`)**:
+  - Fixed `bin/cli.js` reading `activeChat.ceilingTokens` instead of `telemetryReader`'s actual `contextLimit` property in both `formatStatusline` and `formatReport`.
+  - Calibrated raw `>= 1M` (`1048576`) `stdin` context windows emitted by `agy` down to Antigravity's actual working compaction ceiling (`512k` for Gemini 4 models, `256k` for Gemini 3.x / older models, or matching `contextLimit` from cache) and recalculated `usedPct` and headroom tokens accordingly.
+  - Added `parseCompactOverride()` to honor `agy` v1.5.15+ `AGY_CLI_AUTO_COMPACT_OVERRIDE` (`700000`, `800K`, `0.5M`, `80%`) with highest priority.
+- **Payload-Verified Routing & Report Unwrapping**:
+  - Updated `bin/cli.js` so `!agyt` inside `agy` (empty piped `stdin`) routes to Mode 2 (`formatReport`) instead of `statusline`, and pre-warms `telemetryReader.loadAnalysisCache()` before `readAllTelemetry()`.
+  - Fixed `formatReport()` to unwrap nested `conv.stats`, collect `parentConversationId` subagents, and read `lastTurn.turn` / `lastTurn.fresh`.
+- **Mode 3 Live Split-Pane Watch (`formatWatchDashboard` + `runWatch`)**:
+  - Upgraded `runWatch()` to flicker-free in-place ANSI updates (`\x1b[?25l` cursor hide, `\x1b[H` + `\x1b[K` + `\x1b[J`, clock-only refresh when telemetry is unchanged), complementing `formatWatchDashboard()`'s live trajectory sparkline and multi-root sessions table.
+
+## 2026-11-22 — Phase 14: Antigravity CLI Toolkit (3-in-1) & Multi-Surface Observability
+
+**Task 1 — 3-in-1 Standalone CLI Runner (`bin/cli.js`)**
+- Implemented a zero-dependency executable (`bin/cli.js`) registered in `package.json` under `agyt` and `agy-telemetry`.
+- Routes between:
+  1. `statusline`: Reads incoming JSON from `process.stdin` emitted by `agy`, formats a single ANSI line with progress bar (`▰▰▰▱▱▱`), cache speedup multiplier, files touched, and model quota reset timers.
+  2. `--report` (default): Renders a rich Unicode box-drawing diagnostic card with Context Health, token allocation, operational footprint cards, and subagent trees.
+  3. `--watch` (`-w`): Loops every 2s with `\x1b[2J\x1b[H` screen clearing for split-pane monitoring in tmux and Windows Terminal.
+- Complies strictly with `agy`'s runtime constraints: sub-15ms execution time (far below the 300ms throttle), 0 external npm dependencies, and total fail-safe crash protection.
+
+**Task 2 — Zero-Network Quota Bridge (`quota_cache.json`)**
+- Persists quota snapshots received via CLI `stdin` into `~/.gemini/antigravity-cli/quota_cache.json` with a 2-hour TTL.
+- Updated `telemetryReader.js` to read this local cache on disk without opening any network ports, maintaining the strict zero-network invariant.
+- Updated `dashboardHtml.js` and `extension.js` to surface a live `#quotaBadge` in the Overview card header.
+
+**Task 3 — Subagent Context Headroom Badges**
+- Implemented per-subagent context headroom utilization calculation (`[ used / ceiling · pct% ]`).
+- Surfaced badges in both the CLI diagnostic report and the Webview Subagents Drawer (`subHeadroomBadge`), preventing child subagents from unexpectedly hitting compaction walls.
+
+**Task 4 — Test Suite Expansion & Benchmarking (`self-check.js`)**
+- Added Section 15 to `scripts/self-check.js` covering argument routing, token formatting, date/reset formatting, stdin payload parsing, statusline performance benchmarking (< 25ms), report box card structure, and webview quota/headroom elements.
+- All 337 tests passing with 0 failures across 15 test suites.
+
 ## 2026-11-07 — Phase 13: Antigravity CLI Discovery & Active Selection Resolution
 
 **Task 1 — Idle Selection Recency Parity (Trap 3)**

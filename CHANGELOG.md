@@ -7,26 +7,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
-## [Unreleased]
+## [1.2.2] - 2026-11-29
 
-### 🔄 Active CLI Recency Parity, Zero-Config Migration & Marketplace CI/CD
+### 💻 Antigravity CLI Plugin (`agy`), Quota Tracking & Instant Cache
 
-> **Reliability & deployment update** introducing idle session recency parity, smart CLI workspace scoping auto-switch, automatic legacy settings migration, and automated VS Code Marketplace OIDC publishing.
+> **Multi-surface release** introducing the standalone zero-dependency 3-in-1 CLI toolkit & `agy` plugin, model quota & reset timers, per-subagent context headroom badges, instant tab switching with budgeted Remote SSH timelines, and automated VS Code Marketplace publishing.
 
-#### ⚡ Status Bar & Active Selection Recency Parity
-- **Idle Recency Parity**: When both host editor and Antigravity CLI sessions are idle, the status bar footer now prioritizes whichever session was active most recently (`cliChat.mtimeMs > hostChat.mtimeMs`). Prevents weeks-old idle host chats from permanently masking fresh terminal CLI activity. Actively running sessions continue to take top priority (`runningHost > runningCli`).
+#### ⚡ 3-in-1 Antigravity CLI Toolkit & 1-Command Plugin (`agy`)
+- **1-Command Plugin Install**: Run `agy plugin install https://github.com/harshmann10/Antigravity-Telemetry` to auto-configure the ambient statusline and `agyt` / `agy-telemetry` commands on first session start (and automatically update paths on plugin upgrades).
+- **Mode 1: Ambient Statusline (`agyt statusline`)**: Powerline-style footer for `agy`:
+  `▰▰▰▱▱▱ 28.4% (72.8k/256k · 183.2k free)  ⚡ 92% cached  📈 +2.5k  🗜️ 1 (-95k)  🤖 2 active  ⏳ Quota: 74% (42m)`
+  - Runs in `< 30 ms` with zero SQLite blocking on the hot path, backed by a standalone CLI cache (`~/.gemini/antigravity-cli/telemetry-cache.json`) and silent background refresh—working **100% independently without VS Code installed**.
+  - Supports `"stack_with_default": true` (omits duplicate model name by default; pass `--model` to show it), displays remaining headroom, active child subagents, `⚠️` compaction alerts (`>= 85%`), and `exit 0` fail-safe protection.
+  - Calibrates raw `1M` CLI windows to Antigravity's actual compaction ceiling (`256k` for Gemini 3.x, `512k` for Gemini 4) and honors `agy` v1.5.15+ `AGY_CLI_AUTO_COMPACT_OVERRIDE` (`700000`, `800K`, `0.5M`, `80%`).
+- **Mode 2: Diagnostic Box Report (`!agyt` inside `agy`, or `agyt` / `agy-telemetry report`)**: Full Unicode box-card snapshot displaying Context Health, headroom tokens, compaction savings, operational footprint, cache acceleration, and subagent tree.
+- **Mode 3: Live Split-Pane Monitor (`agyt -w`, `--watch`)**: Flicker-free, in-place auto-refreshing terminal dashboard with live trajectory sparklines and active CLI/IDE sessions for tmux, WezTerm, and Windows Terminal.
 
-#### 🎛️ Smart Workspace Scoping & Fallbacks
-- **Dashboard CLI Auto-Switch**: Switching the Data Source filter to `CLI` in the visual dashboard automatically sets workspace scoping to `All Workspaces`, preventing an empty session list when CLI commands are executed outside the active editor project.
-- **Scoping Fallbacks**: Added non-empty fallbacks across the extension host and webview so viewing CLI sessions never leaves the user with an empty drawer or dead status bar when folder scoping yields zero matches.
+#### ⏳ Model Quota, Subagent Headroom & Status Bar Polish
+- **Zero-Network Quota Bridge**: Captures quota allowance and reset countdowns from `agy` into a local 2-hour cache with accurate relative-duration drift tracking.
+- **Dashboard & Tooltip Parity**: Displays `Quota: X% (resets in Ym)` in the Overview card (supporting both Gemini and 3rd-party `3p-5h` models), plus remaining headroom, Quota summary, and 1-click **Dashboard** / **Refresh** links in the status bar tooltip.
+- **Per-Subagent Context Headroom Badges**: Real-time context utilization pills (`[ 42.1k / 256k · 16.4% ]`) on every subagent row in both the CLI report and the Webview Subagents Drawer.
 
-#### ⚙️ Zero-Intervention Settings Auto-Migration
-- **Legacy Setting Auto-Upgrade**: On extension startup, automatically inspects user and workspace settings and safely rewrites legacy `"antigravity.dataSource": "extension"` to `"auto"` (and `"both"` to `"all"`), ensuring existing users never lose CLI session discovery upon upgrading.
-- **Defensive In-Memory Normalization**: Normalizes legacy setting values at data engine entry points (`getConfig()` and `readAllTelemetry()`) so downstream queries and file watchers never encounter unrecognized data source keys.
+#### 🚀 Instant Tab Switching, Cache Stability & Smart Scoping
+- **Instant Tab Switching & Budgeted Timelines**: Eliminated full SQLite cold rescans on tab switches and data-source changes, preserved incremental caches across SQLite WAL checkpoints, fixed dropped/missing timeline loads on filter switches (without yanking away from the Sessions List tab), and added budgeted timeline preloading (`300 KB` local / `128 KB` Remote SSH) for instant graphs without bloating SSH traffic.
+- **Idle Recency Parity**: When both host editor and CLI sessions are idle, the status bar footer surfaces whichever session was active most recently instead of letting weeks-old editor chats mask fresh CLI work (`runningHost > runningCli` still takes top priority).
+- **Smart CLI Scoping & Settings Auto-Migration**: Selecting `CLI` in the dashboard automatically switches workspace filtering to `All Workspaces` with non-empty fallbacks, and legacy `"extension"` / `"both"` settings auto-migrate to `"auto"` / `"all"` on startup.
 
-#### 🚀 Release & CI/CD Automation
-- **VS Code Marketplace OIDC Publishing**: Configured automated publishing to the official Visual Studio Marketplace using OpenID Connect (OIDC) trusted publishing in GitHub Actions (`@vscode/vsce publish --oidc`).
-- **Non-Interactive Open VSX**: Added `--yes` flag to `ovsx publish` to prevent CI pipeline hangs on confirmation prompts.
+#### 💖 Community Support & Release Automation
+- **Sponsor Touchpoints**: Added an interactive **Sponsor** pill in the dashboard header and a **Sponsor** link in the status bar hover card.
+- **Automated Marketplace Publishing**: Added tokenless OIDC publishing to the VS Code Marketplace and non-interactive Open VSX publishing in GitHub Actions.
 
 ---
 

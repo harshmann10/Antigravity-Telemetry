@@ -108,17 +108,27 @@ let cacheSaveTimer = null;
 function computeTelemetrySignature(state) {
   if (!state || !state.conversations) return '';
   const convs = state.conversations;
+  const q = state.quota;
+  const quotaSig = q ? String(q.updated_at || JSON.stringify(q)) : '';
   const parts = [
     String(convs.length),
     state.active ? state.active.id : '',
     state.sqliteAvailable ? '1' : '0',
-    state.catalogAvailable ? '1' : '0'
+    state.catalogAvailable ? '1' : '0',
+    quotaSig
   ];
   for (const c of convs) {
     const s = c.stats;
     parts.push(`${c.id}:${c.mtimeMs}:${s ? s.calls : 0}:${s ? s.grandTotal : 0}:${c.isRunning ? 1 : 0}:${c.title}`);
   }
   return parts.join('|');
+}
+
+function getWebviewPayloadOptions() {
+  const isRemote = Boolean(vscode.env && vscode.env.remoteName);
+  return {
+    timelineBudgetBytes: isRemote ? 128 * 1024 : 300 * 1024
+  };
 }
 
 function getCacheFilePath() {
@@ -204,7 +214,8 @@ function flushCacheToDisk() {
 }
 
 function updateTelemetry(options = {}) {
-  const force = Boolean(options && options.force);
+  const forceScan = Boolean(options && (options.forceScan || options.force));
+  const forcePost = Boolean(options && (options.forcePost || options.force));
   // A full scan can take ~2s on a cold cache; without this guard the file watcher, the poll
   // timer and a manual refresh can all queue up behind each other.
   if (isRefreshing) return;
@@ -216,7 +227,7 @@ function updateTelemetry(options = {}) {
     telemetryState = readAllTelemetry({
       dataSource: cfg.dataSource,
       hostEditor,
-      force,
+      force: forceScan,
       currentWorkspaceFolders: getCurrentWorkspaceFolders()
     });
 
@@ -247,7 +258,7 @@ function updateTelemetry(options = {}) {
     const hasChanged = signature !== lastTelemetrySignature;
     lastTelemetrySignature = signature;
 
-    if (hasChanged || force) {
+    if (hasChanged || forcePost || forceScan) {
       updateStatusBar();
 
       // Only post to webview if panel exists AND is currently visible in the editor group
@@ -255,7 +266,7 @@ function updateTelemetry(options = {}) {
         const active = getActiveConversation();
         const activeId = active ? active.id : (telemetryState.active ? telemetryState.active.id : null);
         const targetId = activeWebviewConvId || activeId;
-        const payloadData = prepareConversationsForWebview(telemetryState.conversations, targetId);
+        const payloadData = prepareConversationsForWebview(telemetryState.conversations, targetId, getWebviewPayloadOptions());
 
         currentPanel.webview.postMessage({
           type: 'telemetryUpdate',
@@ -263,13 +274,14 @@ function updateTelemetry(options = {}) {
           activeId: targetId,
           dataSource: cfg.dataSource,
           currentWorkspaceName: getCurrentWorkspaceName(),
-          currentWorkspacePaths: getCurrentWorkspaceFolders()
+          currentWorkspacePaths: getCurrentWorkspaceFolders(),
+          quota: telemetryState.quota || null
         });
       }
+    }
 
-      if (isCacheDirty()) {
-        scheduleSaveCache();
-      }
+    if (isCacheDirty()) {
+      scheduleSaveCache();
     }
   } catch (err) {
     log(`Refresh failed: ${err && err.stack ? err.stack : err}`);
@@ -278,6 +290,64 @@ function updateTelemetry(options = {}) {
   }
 }
 
+function formatQuotaResetSecs(resetVal, updatedAt) {
+  if (resetVal === null || resetVal === undefined || resetVal === '') return '';
+  let seconds = 0;
+  if (typeof resetVal === 'number') {
+    if (resetVal <= 0) return 'now';
+    if (resetVal > 1000000000000) seconds = Math.max(0, Math.floor((resetVal - Date.now()) / 1000));
+    else if (resetVal > 1000000000) seconds = Math.max(0, Math.floor(resetVal - Date.now() / 1000));
+    else {
+      const elapsed = updatedAt ? Math.max(0, Math.floor((Date.now() - updatedAt) / 1000)) : 0;
+      seconds = Math.max(0, Math.floor(resetVal) - elapsed);
+    }
+  } else if (typeof resetVal === 'string') {
+    const trimmed = resetVal.trim();
+    if (/^\d+$/.test(trimmed)) {
+      const num = parseInt(trimmed, 10);
+      if (num <= 0) return 'now';
+      if (num > 1000000000000) seconds = Math.max(0, Math.floor((num - Date.now()) / 1000));
+      else if (num > 1000000000) seconds = Math.max(0, Math.floor(num - Date.now() / 1000));
+      else {
+        const elapsed = updatedAt ? Math.max(0, Math.floor((Date.now() - updatedAt) / 1000)) : 0;
+        seconds = Math.max(0, num - elapsed);
+      }
+    } else {
+      const parsed = Date.parse(trimmed);
+      if (!isNaN(parsed)) seconds = Math.max(0, Math.floor((parsed - Date.now()) / 1000));
+    }
+  }
+  if (seconds <= 0) return 'now';
+  const mins = Math.floor(seconds / 60);
+  const hours = Math.floor(mins / 60);
+  const remMins = mins % 60;
+  if (hours >= 24) {
+    const days = Math.floor(hours / 24);
+    const remHours = hours % 24;
+    return remHours > 0 ? `${days}d ${remHours}h` : `${days}d`;
+  }
+  if (hours > 0) return remMins > 0 ? `${hours}h ${remMins}m` : `${hours}h`;
+  return `${mins}m`;
+}
+
+function formatStatusQuotaSummary(quotaObj, modelName) {
+  if (!quotaObj || typeof quotaObj !== 'object') return '';
+  let bucket = null;
+  if (quotaObj.remaining_fraction != null || quotaObj.remaining_percentage != null) {
+    bucket = quotaObj;
+  } else {
+    const is3p = Boolean(modelName && modelName !== 'Gemini' && !/gemini/i.test(modelName));
+    bucket = is3p
+      ? (quotaObj['3p-5h'] || quotaObj['gemini-5h'] || quotaObj['3p-weekly'] || quotaObj['gemini-weekly'])
+      : (quotaObj['gemini-5h'] || quotaObj['3p-5h'] || quotaObj['gemini-weekly'] || quotaObj['3p-weekly']);
+  }
+  if (!bucket || (bucket.remaining_fraction == null && bucket.remaining_percentage == null)) return '';
+  const pct = bucket.remaining_fraction != null
+    ? Math.round(Number(bucket.remaining_fraction) * 100)
+    : Math.round(Number(bucket.remaining_percentage));
+  const reset = formatQuotaResetSecs(bucket.reset_time || bucket.reset_in_seconds || bucket.reset_seconds, quotaObj.updated_at);
+  return reset ? `${pct}% remaining (resets in ${reset})` : `${pct}% remaining`;
+}
 // Reports a deletion outcome honestly: nothing is announced as freed unless it really is gone,
 // and anything Windows refused to delete is surfaced instead of being swallowed.
 async function reportDeleteResult(result, label, recycled) {
@@ -377,6 +447,7 @@ function updateStatusBar() {
 
   const contextLimit = (s && s.contextLimit) || 256_000;
   const currentContext = (s && (s.contextTokens != null ? s.contextTokens : s.currentContext)) || 0;
+  const freeTokens = Math.max(0, contextLimit - currentContext);
   const contextPct = Math.min(100, Math.round((currentContext / contextLimit) * 100));
   const shortContext = formatTokens(currentContext);
   const limitStr = formatTokens(contextLimit);
@@ -402,18 +473,22 @@ function updateStatusBar() {
   const wsBadge = active.workspaceName ? ` \`[${active.workspaceName}]\`` : '';
   const agentPrefix = active.isSubagent ? `$(hubot) [${active.agentName || 'subagent'}] ` : '';
   const sourceName = active.source === 'cli' ? 'Antigravity CLI' : 'Antigravity IDE';
+  const quotaSummary = formatStatusQuotaSummary(telemetryState.quota, (s && s.modelName) || '');
 
   md.appendMarkdown(`**${agentPrefix}${active.title}**${wsBadge}\n\n`);
   if (sourceName) {
     md.appendMarkdown(`* **Source:** ${sourceName}\n`);
   }
-  md.appendMarkdown(`* **Context Usage:** \`${shortContext} / ${limitStr}\` (${contextPct}%)\n`);
+  md.appendMarkdown(`* **Context Usage:** \`${shortContext} / ${limitStr}\` (${contextPct}% · ${formatTokens(freeTokens)} left)\n`);
   md.appendMarkdown(`* **Window Meter:** \`[${progressBar}]\`\n`);
+  if (quotaSummary) {
+    md.appendMarkdown(`* **Quota:** ${quotaSummary}\n`);
+  }
   md.appendMarkdown(`* **Cache Read:** **${formatTokens(s.totalCached)}** (${s.cacheVolumeRate}% vol · ${s.cacheHitRate}% hits)\n`);
   md.appendMarkdown(`* **Uncached Input:** **${formatTokens(s.totalNonCached)}** (fresh prompt)\n`);
   md.appendMarkdown(`* **Model Output:** **${formatTokens(s.totalOutput)}** tokens\n\n`);
   md.appendMarkdown(`---\n`);
-  md.appendMarkdown(`*Click to open Telemetry Menu or Visual Dashboard*`);
+  md.appendMarkdown(`[$(graph) Dashboard](command:antigravity.openDashboard) &nbsp;•&nbsp; [$(sync) Refresh](command:antigravity.refresh) &nbsp;•&nbsp; [$(heart) Sponsor](https://github.com/sponsors/harshmann10)`);
 
   setStatusTooltip(md);
   ensureStatusBarShown();
@@ -503,7 +578,7 @@ async function showMenu() {
 
   items.push({
     label: `$(database) Data Source: ${activeSourceName}...`,
-    description: 'Switch data source between Auto, CLI, IDE, Extension, or All Sources',
+    description: 'Switch data source between Auto, CLI, IDE, or All Sources',
     action: 'switchDataSource'
   });
 
@@ -535,7 +610,7 @@ async function showMenu() {
   if (selected.action === 'openDashboard') {
     openDashboard();
   } else if (selected.action === 'refresh') {
-    updateTelemetry();
+    updateTelemetry({ forceScan: true, forcePost: true });
     vscode.window.showInformationMessage('Antigravity Telemetry refreshed.');
   } else if (selected.action === 'activeDetail') {
     openDashboard(active ? active.id : null);
@@ -696,12 +771,13 @@ function openDashboard(selectedConvId) {
     currentPanel.reveal(vscode.ViewColumn.Active);
     currentPanel.webview.postMessage({
       type: 'telemetryUpdate',
-      data: prepareConversationsForWebview(telemetryState.conversations, targetId),
+      data: prepareConversationsForWebview(telemetryState.conversations, targetId, getWebviewPayloadOptions()),
       activeId: targetId,
       dataSource: getConfig().dataSource,
       workspaceFilter: getConfig().workspaceFilter,
       currentWorkspaceName: getCurrentWorkspaceName(),
-      currentWorkspacePaths: getCurrentWorkspaceFolders()
+      currentWorkspacePaths: getCurrentWorkspaceFolders(),
+      quota: telemetryState.quota || null
     });
     return;
   }
@@ -725,7 +801,7 @@ function openDashboard(selectedConvId) {
 
   currentPanel.onDidChangeViewState(e => {
     if (e.webviewPanel.visible) {
-      updateTelemetry({ force: true });
+      updateTelemetry({ forcePost: true });
     }
   });
 
@@ -736,7 +812,7 @@ function openDashboard(selectedConvId) {
   const pkgVersion = (extensionContext && extensionContext.extension && extensionContext.extension.packageJSON ? extensionContext.extension.packageJSON.version : '') || (() => { try { return require('./package.json').version; } catch (_) { return ''; } })();
 
   currentPanel.webview.html = getDashboardHtml(
-    prepareConversationsForWebview(telemetryState.conversations, targetId),
+    prepareConversationsForWebview(telemetryState.conversations, targetId, getWebviewPayloadOptions()),
     targetId,
     {
       cssUri,
@@ -748,7 +824,8 @@ function openDashboard(selectedConvId) {
       dataSource: getConfig().dataSource,
       workspaceFilter: getConfig().workspaceFilter,
       currentWorkspaceName: getCurrentWorkspaceName(),
-      currentWorkspacePaths: getCurrentWorkspaceFolders()
+      currentWorkspacePaths: getCurrentWorkspaceFolders(),
+      quota: telemetryState.quota || null
     }
   );
 
@@ -759,18 +836,18 @@ function openDashboard(selectedConvId) {
       try {
         const res = deleteConversation(conversationId, { recycleBin: recycle });
         await reportDeleteResult(res, title, recycle);
-        updateTelemetry({ force: true });
+        updateTelemetry();
       } catch (err) {
         vscode.window.showErrorMessage(`Failed to delete conversation: ${err.message}`);
       }
     } else if (message.command === 'refresh') {
-      updateTelemetry({ force: true });
+      updateTelemetry({ forceScan: true, forcePost: true });
     } else if (message.command === 'setDataSource') {
       const allowed = ['auto', 'ide', 'cli', 'all'];
       if (allowed.includes(message.dataSource)) {
         setDataSource(message.dataSource);
         await vscode.workspace.getConfiguration('antigravity').update('dataSource', message.dataSource, vscode.ConfigurationTarget.Global);
-        updateTelemetry({ force: true });
+        updateTelemetry();
       }
     } else if (message.command === 'openFile') {
       const { filePath } = message;
@@ -807,12 +884,14 @@ function openDashboard(selectedConvId) {
           vscode.window.showWarningMessage(`Invalid file path: ${filePath}`);
         }
       }
-    } else if (message.command === 'selectConversation' || message.command === 'getTimeline') {
+    } else if (message.command === 'selectConversation') {
+      activeWebviewConvId = message.conversationId;
+    } else if (message.command === 'getTimeline') {
       activeWebviewConvId = message.conversationId;
       const conv = telemetryState.conversations.find(c => c.id === message.conversationId);
       const timeline = (conv && conv.stats && conv.stats.contextTimeline) ? conv.stats.contextTimeline : [];
       const activity = (conv && conv.stats && conv.stats.activity) ? conv.stats.activity : null;
-      if (currentPanel && currentPanel.visible) {
+      if (currentPanel) {
         currentPanel.webview.postMessage({
           type: 'timelineData',
           conversationId: message.conversationId,
@@ -869,7 +948,7 @@ function activate(context) {
     vscode.commands.registerCommand('antigravity.showMenu', showMenu),
     vscode.commands.registerCommand('antigravity.openDashboard', () => openDashboard()),
     vscode.commands.registerCommand('antigravity.refresh', () => {
-      updateTelemetry({ force: true });
+      updateTelemetry({ forceScan: true, forcePost: true });
       vscode.window.showInformationMessage('Antigravity Telemetry refreshed.');
     }),
     vscode.commands.registerCommand('antigravity.deleteConversation', promptDeleteConversation),
@@ -976,7 +1055,7 @@ function activate(context) {
       }
       if (e.affectsConfiguration('antigravity.dataSource')) {
         setupWatchers();
-        updateTelemetry({ force: true });
+        updateTelemetry({ forcePost: true });
       } else if (e.affectsConfiguration('antigravity')) {
         updateTelemetry();
       }

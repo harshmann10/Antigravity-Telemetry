@@ -29,7 +29,7 @@ This file contains the **core architectural invariants, security rules, and deve
 > **NEVER stream multi-megabyte caches or bulk inactive arrays over Webview IPC or VS Code RPC.**
 > In VS Code Remote - SSH, WSL, or Dev Containers, the extension host runs on a remote server while the UI runs on the user's local machine over an encrypted SSH tunnel:
 > 1. **Zero RPC sync for persistent cache**: Never use `context.globalState.update()` for large caches or heartbeat data (this triggers multi-megabyte RPC streaming over the SSH pipe on every tick). Store persistent caches in `context.globalStorageUri` using native Node.js `fs` file operations (0 network bytes).
-> 2. **Selective IPC payload decimation (`prepareConversationsForWebview`)**: Inactive sessions must have bulky arrays (`contextTimeline`, `activity.filesRead`, `activity.filesModified`) stripped to empty `[]` before `webview.postMessage()`. Inactive items retain counts (`filesReadCount`, `calls`), while full arrays load on-demand when selected.
+> 2. **Selective IPC payload decimation (`prepareConversationsForWebview`)**: Inactive sessions must have `activity.filesRead` and `activity.filesModified` stripped to `[]`, and `contextTimeline` stripped to `[]` beyond a strict byte budget (`300 KB` local / `128 KB` Remote SSH; `0` when omitted). Inactive items retain counts (`filesReadCount`, `calls`), while full arrays load on-demand when selected.
 > 3. **Preserve on-demand data across background ticks (`oldTimelines` & `oldActivities`)**: When routine background polling (`telemetryUpdate`) delivers fresh stripped arrays, `dashboardHtml.js` **must** preserve previously loaded timelines and activity file lists in memory. Never let a routine 10-second tick wipe an inspected file drawer back to empty!
 > 4. **Webview visibility guards**: Mute webview updates when hidden (`!currentPanel.visible`). Skip idle polls if the SQLite signature hasn't changed.
 
@@ -88,19 +88,25 @@ Every row here has caused a real bug in production — keep these rules in mind:
 | **Discarding foreign CLI rows in backend** | "All Workspaces" view hides non-matching CLI runs | Ingest all roots; scope only in view getters |
 | **Coupling Context Health to turn timeline** | Decimated timeline array (`[]`) forces "Analyzing..." flash on old chat clicks | Check `s.calls > 0 && !s.activity`; activity counts are already in memory |
 | **Checking `calls > 0` for chart loading** | Inactive or delayed chats permanently show loading overlay | Check `isLoadingTimeline` only; dismiss overlay once fetch finishes |
+| **Omitting `windowsHide: true` on subprocesses** | Detached CLI background refresh opens/closes visible Windows consoles | Always pass `windowsHide: true` on every `execSync`/`execFileSync`/`spawn` |
+| **`force: true` on tab switch / config change** | Re-parses every SQLite DB from scratch (2–12s freeze) | Split `forceScan` (manual refresh only) from `forcePost` (UI sync) |
+| **Calling `selectConv()` on filter changes** | Yanks users off the Sessions List tab when changing workspace filter | Use `syncSelectedConversation()` (fetches timeline without switching tabs) |
 
 ---
 
 ## 4. Component Structure & Roles
 
 ```text
-├── package.json          # Manifest: activationEvents, commands, settings (antigravity.dataSource, enableCache, etc.)
+├── package.json          # Manifest: activationEvents, commands, settings, CLI bins (agyt, agy-telemetry)
+├── plugin.json           # Antigravity CLI (agy) plugin manifest
+├── hooks.json            # SessionStart hook auto-wiring statusLine & CLI shims
+├── bin/cli.js            # Standalone 3-in-1 CLI toolkit (statusline, report, --watch)
 ├── extension.js          # Lifecycle: status bar, QuickPick, webview panel, file watchers, message router
 ├── telemetryReader.js    # Data engine: SQLite queries, protobuf decoder, multi-root discovery, deletion engine
 ├── dashboardHtml.js      # Webview UI: Tailwind markup, dual-layer SVG chart, modal, client script
 ├── media/                # Styling: tailwind-input.css (source) → dashboard.css (generated, committed)
 ├── scripts/
-│   ├── self-check.js        # 250+ dependency-free unit & integration tests (ALWAYS run after edits)
+│   ├── self-check.js        # 380+ dependency-free unit & integration tests (ALWAYS run after edits)
 │   └── extract-changelog.js # Extracts release notes from CHANGELOG.md for GitHub Releases
 ├── REFERENCE.md          # Technical specifications: protobuf wire schemas, SQLite tables, step types
 ├── UI UX.md              # UI/UX design specifications, collapse states, and visual badges

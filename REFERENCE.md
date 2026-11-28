@@ -93,7 +93,8 @@ Stores the turn-by-turn context growth and token telemetry.
 ```text
 Root Message
  ├── Tag 1 (Message)
- │    ├── Tag 19 (String): Model Name (e.g. "gemini-3.8-flash")
+ │    ├── Tag 19 (String): Model ID (e.g. "gemini-4-hydrogen")
+ │    ├── Tag 21 (String): Model Display Label + Effort Variant (e.g. "Gemini 4 Hydrogen (High)") — preferred when present
  │    ├── Tag 4 (Message): USAGE METADATA
  │    │    ├── Tag 2  (Varint): Non-cached Input Tokens (fresh prompt tokens)
  │    │    ├── Tag 5  (Varint): Cached Input Tokens (served from API cache)
@@ -246,3 +247,42 @@ Data characteristics from real production installations (useful for testing and 
 3. **Icon branding (The "Box-in-a-Box" Trap)**:
    - `media/icon.png` is **256×256 PNG**; `logo.png` is **1024×1024 PNG**.
    - Must touch image borders edge-to-edge with 100% transparent PNG alpha outside the squircle radius. Never use an opaque dark rectangular outer margin (causes unsightly double-border tiles across varying VS Code theme backgrounds).
+
+---
+
+## 8. Antigravity CLI Subsystem (`bin/cli.js` & `agy` Protocol)
+
+### Incoming `stdin` JSON Schema (from `agy`):
+```json
+{
+  "conversation_id": "b05dc0d7-5454-4b2b-925d-7d01a54f2a75",
+  "cwd": "G:\\web dev\\antigravity-telemetry",
+  "model": {
+    "id": "gemini-2.5-pro",
+    "display_name": "Gemini 2.5 Pro"
+  },
+  "context_window": {
+    "total_input_tokens": 72810,
+    "total_output_tokens": 4200,
+    "context_window_size": 256000,
+    "used_percentage": 28.4
+  },
+  "quota": {
+    "gemini-5h": { "remaining_fraction": 1, "reset_in_seconds": 12571, "reset_time": "2026-11-27T15:41:48Z" },
+    "gemini-weekly": { "remaining_fraction": 0.866, "reset_in_seconds": 524319, "reset_time": "2026-12-03T13:50:56Z" },
+    "3p-5h": { "remaining_fraction": 1, "reset_in_seconds": 12571, "reset_time": "2026-11-27T15:41:48Z" }
+  }
+}
+```
+
+### Statusline Guardrails & Constraints:
+- **Execution Throttle**: `agy` caps script executions to at most once every **300ms**.
+- **Execution Budget**: Script runs exceeding `agy`'s deadline are aborted with `exit status 1 (stderr: )`. `bin/cli.js` **must never** call `readAllTelemetry()` in `statusline` mode; it uses `loadFastTelemetryCache(conversationId)` (< 15ms, 0 SQLite queries, matched strictly to `stdinData.conversation_id`) + `parseStdin(35)`.
+- **Per-Turn Context Delta (`📈`)**: Computed as true turn-to-turn net growth (`currPt.input - prevPt.input` from `contextTimeline`, hidden when `<= 0` or on compaction turns) rather than raw `nonCached` input.
+- **Auto-Disable Penalty**: 30 consecutive failures trigger `agy` to disable custom statusline commands automatically. `bin/cli.js` enforces an `uncaughtException` + top-level `exit 0` fail-safe (`⚡ Telemetry Active`) and auto-routes piped `stdin` invocations to `statusline` only when valid JSON is present.
+- **Model Ceiling Calibration (`resolveWorkingCeiling`)**: `agy` reports the raw theoretical model window (`1048576` / 1M) in `context_window.context_window_size`. `bin/cli.js` resolves the working ceiling in priority order: `AGY_CLI_AUTO_COMPACT_OVERRIDE` (`700000`, `800K`, `0.5M`, `80%` from `agy` v1.5.15+) > matching `contextLimit` from disk cache > calibrated model default (`512000` for Gemini 4, `256000` for Gemini 3.x / older models), and recalculates fill % and headroom.
+- **`stack_with_default`**: Setting `"stack_with_default": true` stacks the custom telemetry line underneath the native CLI status bar rather than replacing it; `bin/cli.js` omits the duplicate model name by default (`--model` opts in).
+
+### Local Quota Bridge (`quota_cache.json`) & Standalone CLI Cache (`telemetry-cache.json`):
+- **Quota Cache**: `~/.gemini/antigravity-cli/quota_cache.json` (TTL: 2 hours / 7,200,000 ms). Schema: Bucketed `agy` quota snapshot (`gemini-5h`, `gemini-weekly`, `3p-5h`, `3p-weekly`, each with `remaining_fraction`, `reset_time`, `reset_in_seconds`) or flat `{ "remaining_fraction": 0.74, ... }`, plus `"updated_at": <epoch_ms>`. `extractQuotaSnapshot()` normalizes both formats and applies elapsed drift strictly to relative durations (`<= 1e9` seconds).
+- **Standalone CLI Telemetry Cache**: `~/.gemini/antigravity-cli/telemetry-cache.json` (written atomically via `telemetry-cache.<pid>.tmp` by `agyt` / `agyt -w` / `--refresh-cache`). `readRawTelemetryCache()` selects the freshest valid cache by `mtimeMs` across the CLI cache and editor `globalStorage` paths, and `statusline` spawns a detached `--refresh-cache` (`windowsHide: true` across parent and `telemetryReader.js` `sqlite3` calls, `'running'`/`'done'` lockfile with 30s in-flight / 5s post-completion cooldown) when missing/stale so CLI-only users require zero VS Code dependency.

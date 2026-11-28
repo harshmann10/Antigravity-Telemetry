@@ -147,6 +147,60 @@ Antigravity Telemetry provides true, verified cleanup:
 
 ---
 
+### 6. 💻 Antigravity CLI Toolkit (`agy`)
+
+Antigravity Telemetry includes a standalone, zero-dependency 3-in-1 CLI executable (`bin/cli.js`) that directly integrates with the **Antigravity CLI (`agy`)**.
+
+**1-Command Plugin Install (auto-wires all 3 modes on first session start):**
+```bash
+agy plugin install https://github.com/harshmann10/Antigravity-Telemetry
+```
+
+#### Quick Command Cheat-Sheet
+
+| Mode | Where to Run | Command | What It Does |
+| :--- | :--- | :--- | :--- |
+| **1. Ambient Statusline** | Automatic inside `agy` | *(Auto-configured)* | Renders a live 1-line telemetry bar below `agy`'s native prompt |
+| **2. Diagnostic Box Report** | Inside `agy` chat<br>Regular terminal | **`!agyt`** *(in `agy`)*<br>**`agyt`** *(in terminal)* | Prints the full Unicode diagnostic card *(in `agy`, `!` executes a shell command)* |
+| **3. Live Split Monitor** | Split terminal pane | **`agyt -w`** *(or `--watch`)* | Live auto-refreshing dashboard every 2s with turn-by-turn sparklines |
+
+- **Mode 1: Ambient Statusline (`statusline`)**:
+  Hook into `agy`'s native footer status bar via `~/.gemini/antigravity-cli/settings.json` or `/statusline`:
+  ```json
+  "statusLine": {
+    "type": "command",
+    "command": "agyt statusline",
+    "enabled": true,
+    "stack_with_default": true
+  }
+  ```
+  Renders live context fill, headroom, cache acceleration, last-turn delta, compaction count, and quota reset timers:
+  ```text
+  ▰▰▰▱▱▱ 28.4% (72.8k/256k · 183.2k free)  ⚡ 92% cached  📈 +2.5k  🗜️ 1 (-95k)  🤖 2 active  ⏳ Quota: 74% (42m)
+  ```
+  With `"stack_with_default": true`, the telemetry bar neatly stacks directly below the native CLI line without duplicating the model name (pass `--model` to show it, `--ascii` or `--shaded` for bar styles, `--no-headroom` to hide free tokens). Automatically calibrates raw `1M` CLI windows to Antigravity's true compaction ceiling (`256k` for Gemini 3.x, `512k` for Gemini 4), works **100% standalone without VS Code installed** via `~/.gemini/antigravity-cli/telemetry-cache.json` + silent background refresh, and runs non-blocking in `< 30ms` with an `exit 0` fail-safe.
+- **Mode 2: Diagnostic Box Report (`!agyt` inside `agy`, or `agyt` in terminal)**:
+  Type `!agyt` directly inside an `agy` session (the `!` prefix tells `agy` to run a shell command), or run `agyt` / `agy-telemetry report` in any terminal:
+  ```text
+  ┌── Context Health & Headroom (CLI Task) ─────────────────────────────────────────────┐
+  │ [████████████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░] 28.4% (72,810 / 256,000 tok)         │
+  │ Status: HEALTHY   • Headroom: 183,190 tok free   • Compactions: 1 (-95k tok)        │
+  ├── Codebase Impact & Operational Footprint ──────────────────────────────────────────┤
+  │ 💬 Assistant Replies: 14 (12.4k tok)     📂 Files Read in Memory: 8 (42.1k tok)     │
+  │ 💻 Commands Executed:  6 (8.2k tok)      🖼️  Images Analyzed:     0 (0 tok)          │
+  ├── Turn Dynamics & Prompt Cache Acceleration ────────────────────────────────────────┤
+  │ ⚡ Cache: 92.5% hit rate (~3.2x faster)   • Last Turn: #14 (+2.1k fresh)            │
+  │ 📈 Net Growth: +14.2k tok     • Peak Context: 31.2% (79.8k tok)                     │
+  ├── Subagent Hierarchy & Headroom (2 active) ─────────────────────────────────────────┤
+  │ └─ 🤖 DeepCoder (1f3dbb83) [RUNNING]  [ 42.1k / 256k · 16.4% ]                      │
+  │    └─ 🤖 Codebase Researcher (4c2a118e) [DONE]  [ 12.8k / 256k · 5.0% ]             │
+  └─────────────────────────────────────────────────────────────────────────────────────┘
+  ```
+- **Mode 3: Live Terminal Split Monitor (`agyt --watch`, `agyt -w`)**:
+  Run `agyt -w` (or `agy-telemetry --watch`) in a split terminal pane (tmux, WezTerm, Windows Terminal) for a flicker-free, in-place auto-updating dashboard with turn-by-turn sparklines and active CLI/IDE sessions every 2 seconds.
+
+---
+
 ## ⌨️ Command Palette Reference
 
 All features can be triggered from the Command Palette (`Ctrl + Shift + P` / `Cmd + Shift + P`):
@@ -231,6 +285,33 @@ code --install-extension antigravity-telemetry-*.vsix
 
 ---
 
+### Option 4: Antigravity CLI (`agy` Plugin)
+Install the 3-in-1 CLI toolkit (`statusline`, `!agyt` / `report`, and `--watch`) directly into **Antigravity CLI (`agy`)**—works standalone without VS Code:
+```bash
+agy plugin install https://github.com/harshmann10/Antigravity-Telemetry
+```
+On first session start, the plugin's `SessionStart` hook automatically configures:
+1. **`statusLine`** in `~/.gemini/antigravity-cli/settings.json` (`stack_with_default: true`) — renders automatically in `agy`'s footer.
+2. **`agyt` & `agy-telemetry`** global commands on `PATH`.
+
+**Quick Start After Installing:**
+```bash
+# Inside an active agy chat (use `!` to run shell commands from the agy prompt):
+!agyt            # Print full Diagnostic Box Report
+
+# In any regular terminal or split pane (tmux, Windows Terminal, WezTerm):
+agyt             # Print full Diagnostic Box Report
+agyt -w          # Launch Live Split-Pane Monitor (auto-refreshes every 2s)
+```
+
+*To cleanly uninstall:*
+```bash
+agyt uninstall && agy plugin uninstall antigravity-telemetry
+```
+*(Or run `/statusline delete` inside `agy` and `agy plugin uninstall antigravity-telemetry`.)*
+
+---
+
 ## 📋 Compatibility & Prerequisites
 
 - **Supported Environments**: VS Code, VS Code Insiders, VSCodium, Cursor, Windsurf, Gitpod, and standalone Antigravity IDE.
@@ -248,7 +329,7 @@ A zero-dependency test suite verifies protobuf decoding, math calculations, incr
 ```bash
 node scripts/self-check.js
 ```
-*Runs **254 assertions across 14 sections** in < 2 seconds without external test frameworks.*
+*Runs **384 assertions across 16 sections** without external test frameworks.*
 
 ### Rebuilding Dashboard Stylesheet
 `media/dashboard.css` is pre-compiled and committed to guarantee zero runtime dependencies. If you modify Tailwind classes in `dashboardHtml.js`, re-build it:
