@@ -1,36 +1,146 @@
 /* Tailwind v3 source for the Antigravity Telemetry dashboard.
  *
  * The generated `media/dashboard.css` is COMMITTED, so the shipped extension has zero runtime
- * dependencies and the dashboard works fully offline (it previously loaded Tailwind from
- * https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js).
+ * dependencies and the dashboard works fully offline.
  *
- * Rebuild after changing any class names in dashboardHtml.js:
- *   npx --yes tailwindcss@3.4.17 -i media/tailwind-input.css -o media/dashboard.css --minify --content "./dashboardHtml.js"
+ * Rebuild after changing any class names in dashboardHtml.js or ui/*.js:
+ *   npm run build:css
  */
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
+:root {
+    --ag-bg: var(--vscode-editor-background, var(--background, #18181b));
+    --ag-card: var(--vscode-sideBar-background, var(--card, #202023));
+    --ag-inner: var(--vscode-editor-background, var(--background, #18181b));
+    --ag-fg: var(--vscode-editor-foreground, var(--foreground, #f4f4f5));
+    --ag-muted: var(--vscode-descriptionForeground, var(--muted-foreground, #a1a1aa));
+    --ag-border: var(--vscode-sideBar-border, var(--border, #3f3f46));
+    --ag-accent: var(--vscode-textLink-foreground, var(--primary, #38bdf8));
+    --ag-font: var(--vscode-font-family, var(--font-family, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif));
+}
+
+[data-theme="light"] {
+    --ag-bg: var(--vscode-editor-background, var(--background, #f8fafc));
+    --ag-card: var(--vscode-sideBar-background, var(--card, #ffffff));
+    --ag-inner: var(--vscode-editor-background, var(--background, #f1f5f9));
+    --ag-fg: var(--vscode-editor-foreground, var(--foreground, #0f172a));
+    --ag-muted: var(--vscode-descriptionForeground, var(--muted-foreground, #64748b));
+    --ag-border: var(--vscode-sideBar-border, var(--border, #e2e8f0));
+    --ag-accent: var(--vscode-textLink-foreground, var(--primary, #0284c7));
+}
+
+[data-theme="light"] .text-emerald-300,
+[data-theme="light"] .text-emerald-400 { color: #047857 !important; }
+[data-theme="light"] .text-sky-300,
+[data-theme="light"] .text-sky-400 { color: #0369a1 !important; }
+[data-theme="light"] .text-blue-300,
+[data-theme="light"] .text-blue-400 { color: #1d4ed8 !important; }
+[data-theme="light"] .text-cyan-300,
+[data-theme="light"] .text-cyan-400 { color: #0e7490 !important; }
+[data-theme="light"] .text-purple-300,
+[data-theme="light"] .text-purple-400 { color: #6d28d9 !important; }
+[data-theme="light"] .text-amber-300,
+[data-theme="light"] .text-amber-400 { color: #b45309 !important; }
+[data-theme="light"] .text-red-300,
+[data-theme="light"] .text-red-400 { color: #b91c1c !important; }
+[data-theme="light"] .text-indigo-300,
+[data-theme="light"] .text-indigo-400 { color: #4338ca !important; }
+[data-theme="light"] .text-pink-400 { color: #be185d !important; }
+
 body {
-    background-color: var(--vscode-editor-background, #18181b);
-    color: var(--vscode-editor-foreground, #f4f4f5);
-    font-family: var(--vscode-font-family, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif);
+    background-color: var(--ag-bg);
+    color: var(--ag-fg);
+    font-family: var(--ag-font);
 }
 
 .card-bg {
-    background-color: var(--vscode-sideBar-background, #202023);
+    background-color: var(--ag-card);
 }
 
 .inner-bg {
-    background-color: var(--vscode-editor-background, #18181b);
+    background-color: var(--ag-inner);
 }
 
 .border-color {
-    border-color: var(--vscode-sideBar-border, #3f3f46);
+    border-color: var(--ag-border);
 }
 
 .muted-color {
-    color: var(--vscode-descriptionForeground, #a1a1aa);
+    color: var(--ag-muted);
+}
+
+.fg-color {
+    color: var(--ag-fg);
+}
+
+.accent-color {
+    color: var(--ag-accent);
+}
+
+.pane-container {
+    container-type: inline-size;
+    container-name: pane;
+}
+
+.pane-wide-2col {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.625rem;
+    align-items: stretch;
+}
+
+.pane-grid-3 {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.5rem;
+}
+
+@container pane (min-width: 640px) {
+    .pane-wide-2col {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@container pane (max-width: 420px) {
+    .pane-grid-compact {
+        grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    }
+    .pane-grid-3 {
+        grid-template-columns: minmax(0, 1fr) !important;
+    }
+    .pane-stack-compact {
+        flex-direction: column !important;
+        align-items: stretch !important;
+    }
+    .pane-hide-narrow {
+        display: none !important;
+    }
+}
+
+@container pane (max-width: 340px) {
+    .pane-tight-pad {
+        padding: 0.5rem !important;
+    }
+}
+
+details.ag-accordion > summary {
+    list-style: none;
+    cursor: pointer;
+}
+details.ag-accordion > summary::-webkit-details-marker {
+    display: none;
+}
+details.ag-accordion[open] > summary .ag-chev {
+    transform: rotate(180deg);
+}
+details.ag-accordion:not([open]) {
+    align-self: start;
+}
+details.ag-accordion[open] {
+    display: flex;
+    flex-direction: column;
 }
 
 .custom-scrollbar::-webkit-scrollbar {
@@ -39,20 +149,39 @@ body {
 }
 
 .custom-scrollbar::-webkit-scrollbar-thumb {
-    background-color: var(--vscode-scrollbarSlider-background, #3f3f46);
+    background-color: var(--vscode-scrollbarSlider-background, var(--ag-border));
     border-radius: 9999px;
 }
 
 @media (hover: hover) {
     .hover\:border-color:hover {
-        border-color: var(--vscode-sideBar-border, #3f3f46);
+        border-color: var(--ag-border);
     }
 }
 
-/* `py-0.2` is a Tailwind v4-only spacing value (v3's scale stops at 0.5/1.5/2.5/3.5), but the
-   markup uses it on two pills. Emit the v4-equivalent value (0.2 x 0.25rem) so those pills keep
-   the exact look they had with the previous CDN stylesheet. */
 .py-0\.2 {
     padding-top: 0.05rem;
     padding-bottom: 0.05rem;
+}
+
+select {
+    appearance: none;
+    -webkit-appearance: none;
+    color-scheme: dark;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 20 20'%3E%3Cpath stroke='%239ca3af' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.75' d='M6 8l4 4 4-4'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 0.35rem center;
+    background-size: 0.85rem 0.85rem;
+    padding-right: 1.35rem !important;
+    cursor: pointer;
+    transition: border-color 0.15s ease, opacity 0.15s ease;
+}
+
+select:hover {
+    border-color: rgba(96, 165, 250, 0.55);
+}
+
+[data-theme="light"] select {
+    color-scheme: light;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 20 20'%3E%3Cpath stroke='%234b5563' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.75' d='M6 8l4 4 4-4'/%3E%3C/svg%3E");
 }
