@@ -10,6 +10,14 @@ on:
         description: 'Tag / version to release (e.g. v1.0.0; leave blank to use git tag or package.json version)'
         required: false
         default: ''
+      release_title:
+        description: 'Optional custom Release Title (e.g. v1.3.0: Async SQLite & Live Quotas). Leave blank to auto-derive from git tag or CHANGELOG.md.'
+        required: false
+        default: ''
+      release_notes:
+        description: 'Optional custom Release Notes (Markdown). Leave blank to extract from CHANGELOG.md.'
+        required: false
+        default: ''
       draft:
         description: 'Create draft release'
         required: false
@@ -34,6 +42,11 @@ jobs:
         uses: actions/checkout@v5
         with:
           fetch-depth: 0
+          fetch-tags: true
+
+      # actions/checkout flattens tag-push refs to lightweight tags; restore annotated tag objects
+      - name: Fetch tag annotations
+        run: git fetch --tags --force
 
       - name: Setup Node.js
         uses: actions/setup-node@v5
@@ -61,6 +74,54 @@ jobs:
         run: |
           node scripts/extract-changelog.js "${{ steps.tag_info.outputs.tag }}" release-notes.md
 
+      - name: Resolve Final Release Title & Notes
+        id: release_meta
+        shell: pwsh
+        env:
+          TAG: ${{ steps.tag_info.outputs.tag }}
+          INPUT_TITLE: ${{ inputs.release_title }}
+          INPUT_NOTES: ${{ inputs.release_notes }}
+          CHANGELOG_TITLE: ${{ steps.changelog.outputs.release_title }}
+        run: |
+          $tag = "$env:TAG".Trim()
+          $title = "$env:INPUT_TITLE".Trim()
+          $tagNotes = ""
+
+          # Check annotated tag message if no explicit workflow_dispatch title was provided
+          if (-not $title -and $tag) {
+            $tagType = (git cat-file -t $tag 2>$null)
+            if ($tagType -and $tagType.Trim() -eq 'tag') {
+              $rawMsg = git tag -l --format='%(contents)' $tag
+              if ($rawMsg) {
+                $lines = $rawMsg.Trim() -split "`r?`n"
+                $firstLine = $lines[0].Trim()
+                if ($firstLine -match "^$([regex]::Escape($tag))[:\s\-]" -or $firstLine -match '^v\d+\.\d+') {
+                  $title = $firstLine
+                  if ($lines.Length -gt 1) {
+                    $tagNotes = ($lines[1..($lines.Length - 1)] -join "`n").Trim()
+                  }
+                }
+              }
+            }
+          }
+
+          if (-not $title) {
+            $title = "$env:CHANGELOG_TITLE".Trim()
+          }
+          if (-not $title) {
+            $title = "$tag - Antigravity Telemetry"
+          }
+
+          $customNotes = "$env:INPUT_NOTES".Trim()
+          if ($customNotes) {
+            Set-Content -Path "release-notes.md" -Value $customNotes -Encoding UTF8
+          } elseif (-not (Test-Path "release-notes.md") -and $tagNotes) {
+            Set-Content -Path "release-notes.md" -Value $tagNotes -Encoding UTF8
+          }
+
+          Write-Host "Final Release Title: $title"
+          "title=$title" >> $env:GITHUB_OUTPUT
+
       - name: Package Extension (.vsix)
         run: |
           rm -f *.vsix
@@ -78,13 +139,37 @@ jobs:
           echo "file=${VSIX_FILE}" >> "$GITHUB_OUTPUT"
           echo "Found VSIX package: ${VSIX_FILE}"
 
+      - name: Build Single-Surface Plugin Zips
+        id: plugin_zips
+        run: |
+          TAG="${{ steps.tag_info.outputs.tag }}"
+          VSIX_FILE="${{ steps.vsix_asset.outputs.file }}"
+          node scripts/build-plugins.js
+          APP_ZIP="dist/antigravity-telemetry-app-${TAG}.zip"
+          CLI_ZIP="dist/antigravity-telemetry-cli-${TAG}.zip"
+          (cd dist/plugins/antigravity-telemetry-app && zip -qr "../../$(basename "$APP_ZIP")" .)
+          (cd dist/plugins/antigravity-telemetry-cli && zip -qr "../../$(basename "$CLI_ZIP")" .)
+          (
+            cp -f "${VSIX_FILE}" "dist/$(basename "$VSIX_FILE")"
+            cd dist
+            sha256sum "$(basename "$VSIX_FILE")" "$(basename "$APP_ZIP")" "$(basename "$CLI_ZIP")" > SHA256SUMS.txt
+            rm -f "$(basename "$VSIX_FILE")"
+          )
+          echo "app_zip=${APP_ZIP}" >> "$GITHUB_OUTPUT"
+          echo "cli_zip=${CLI_ZIP}" >> "$GITHUB_OUTPUT"
+          echo "sha256sums=dist/SHA256SUMS.txt" >> "$GITHUB_OUTPUT"
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ steps.tag_info.outputs.tag }}
-          name: ${{ steps.tag_info.outputs.tag }} - Antigravity Telemetry
+          name: ${{ steps.release_meta.outputs.title }}
           body_path: release-notes.md
-          files: ${{ steps.vsix_asset.outputs.file }}
+          files: |
+            ${{ steps.vsix_asset.outputs.file }}
+            ${{ steps.plugin_zips.outputs.app_zip }}
+            ${{ steps.plugin_zips.outputs.cli_zip }}
+            ${{ steps.plugin_zips.outputs.sha256sums }}
           draft: ${{ inputs.draft || false }}
           prerelease: ${{ inputs.prerelease || false }}
           generate_release_notes: false

@@ -91,8 +91,32 @@ function extractChangelog(tagOrVersion, changelogPath = path.join(__dirname, '..
 
   const notes = bodyLines.join('\n').trim();
 
+  // Extract first '### <subtitle>' heading for rich GitHub Release titles
+  const subHeadingLine = bodyLines.find(l => l.trim().startsWith('### '));
+  const rawSubtitle = subHeadingLine ? subHeadingLine.trim().substring(4).trim() : '';
+  const subtitle = rawSubtitle
+    .replace(/`+/g, '')
+    .replace(/\*\*(.*?)\*\*/g, '$1')
+    .replace(/[\r\n]+/g, ' ')
+    .trim();
+
+  let tagLabel = '';
+  if (tagOrVersion) {
+    const clean = String(tagOrVersion).trim();
+    tagLabel = clean.startsWith('v') ? clean : `v${clean}`;
+  } else {
+    const verMatch = match.header.match(/\[?v?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)\]?/);
+    if (verMatch) tagLabel = `v${verMatch[1]}`;
+  }
+
+  const releaseTitle = subtitle
+    ? (tagLabel ? `${tagLabel}: ${subtitle}` : subtitle)
+    : (tagLabel ? `${tagLabel} - Antigravity Telemetry` : match.header);
+
   return {
     title: match.header,
+    subtitle,
+    releaseTitle,
     notes: notes || 'No release notes provided.'
   };
 }
@@ -117,7 +141,9 @@ if (require.main === module) {
       try {
         const delimiter = `EOF_${Date.now()}`;
         const outputText = [
-          `release_title=${res.title}`,
+          `changelog_header=${res.title}`,
+          `release_subtitle=${res.subtitle}`,
+          `release_title=${res.releaseTitle}`,
           `release_notes<<${delimiter}`,
           res.notes,
           delimiter,
@@ -129,7 +155,7 @@ if (require.main === module) {
       }
     }
 
-    console.log(`\n--- Extracted Release: ${res.title} ---\n`);
+    console.log(`\n--- Extracted Release: ${res.releaseTitle} (${res.title}) ---\n`);
     console.log(res.notes);
   } catch (err) {
     console.error(`Error extracting changelog: ${err.message}`);

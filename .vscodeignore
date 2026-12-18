@@ -10,6 +10,11 @@ DEV_CHANGELOG.md
 AGENTS.md
 REFERENCE.md
 UI UX.md
+CLI_PLAN.md
+NEXT_RELEASE_PLAN.md
+dist/**
+sidecars/**
+updateChecker.js
 .gitignore
 media/icon-concept-*.png
 logo*.png

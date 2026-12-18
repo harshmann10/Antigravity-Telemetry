@@ -3,6 +3,7 @@ node_modules/
 
 # Build artifacts
 *.vsix
+dist/
 release-notes.md
 
 # OS files
