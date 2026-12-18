@@ -157,29 +157,13 @@ function formatResetTime(val, updatedAt = 0) {
  * Extracts normalized quota percentage, reset countdown, and optional weekly % from
  * either flat quota objects or agy's bucketed schema (`gemini-5h`, `gemini-weekly`, `3p-5h`, `3p-weekly`).
  */
+const { selectQuotaBuckets } = require('../lsClient');
+
 function extractQuotaSnapshot(quotaObj, modelName = '') {
   if (!quotaObj || typeof quotaObj !== 'object') return null;
   const updatedAt = typeof quotaObj.updated_at === 'number' ? quotaObj.updated_at : 0;
 
-  // 1. Flat schema (backwards-compatible)
-  if (quotaObj.remaining_fraction != null || quotaObj.remaining_percentage != null) {
-    const pct = quotaObj.remaining_fraction != null
-      ? Math.round(Number(quotaObj.remaining_fraction) * 100)
-      : Math.round(Number(quotaObj.remaining_percentage));
-    const reset = formatResetTime(quotaObj.reset_time || quotaObj.reset_in_seconds || quotaObj.reset_seconds, updatedAt);
-    return { pct, reset, weeklyPct: null };
-  }
-
-  // 2. Bucketed schema emitted by agy (gemini-5h / gemini-weekly / 3p-5h / 3p-weekly)
-  const is3p = Boolean(modelName && modelName !== 'Gemini' && !/gemini/i.test(modelName));
-  const b5h = is3p
-    ? (quotaObj['3p-5h'] || quotaObj['gemini-5h'])
-    : (quotaObj['gemini-5h'] || quotaObj['3p-5h']);
-  const bWeekly = is3p
-    ? (quotaObj['3p-weekly'] || quotaObj['gemini-weekly'])
-    : (quotaObj['gemini-weekly'] || quotaObj['3p-weekly']);
-
-  const primary = b5h || bWeekly;
+  const { primary, weekly } = selectQuotaBuckets(quotaObj, modelName);
   if (!primary || (primary.remaining_fraction == null && primary.remaining_percentage == null)) {
     return null;
   }
@@ -190,10 +174,10 @@ function extractQuotaSnapshot(quotaObj, modelName = '') {
   const reset = formatResetTime(primary.reset_time || primary.reset_in_seconds || primary.reset_seconds, updatedAt);
 
   let weeklyPct = null;
-  if (b5h && bWeekly && (bWeekly.remaining_fraction != null || bWeekly.remaining_percentage != null)) {
-    const wk = bWeekly.remaining_fraction != null
-      ? Math.round(Number(bWeekly.remaining_fraction) * 100)
-      : Math.round(Number(bWeekly.remaining_percentage));
+  if (weekly && (weekly.remaining_fraction != null || weekly.remaining_percentage != null)) {
+    const wk = weekly.remaining_fraction != null
+      ? Math.round(Number(weekly.remaining_fraction) * 100)
+      : Math.round(Number(weekly.remaining_percentage));
     if (wk < 100 && wk !== pct) {
       weeklyPct = wk;
     }
@@ -306,7 +290,11 @@ function readRawTelemetryCache(homeDir = os.homedir()) {
   try {
     const extId = 'harshmann.antigravity-telemetry';
     const editorApps = ['Code', 'Code - Insiders', 'Antigravity', 'Cursor', 'Windsurf', 'VSCodium'];
-    const possiblePaths = [getCliTelemetryCachePath(homeDir)];
+    const possiblePaths = [
+      getCliTelemetryCachePath(homeDir),
+      path.join(homeDir, '.vscode-server', 'data', 'User', 'globalStorage', extId, 'telemetry-cache.json'),
+      path.join(homeDir, '.antigravity-server', 'data', 'User', 'globalStorage', extId, 'telemetry-cache.json')
+    ];
     for (const app of editorApps) {
       possiblePaths.push(
         path.join(homeDir, 'AppData', 'Roaming', app, 'User', 'globalStorage', extId, 'telemetry-cache.json'),
@@ -615,7 +603,7 @@ function formatStatusline(stdinData = null, diskTelemetry = null, options = {}) 
         usedPct = Math.min(100, Math.round((usedTokens / ceilingTokens) * 1000) / 10);
       }
       if (cacheHitRate == null) {
-        cacheHitRate = activeChat.cacheHitRate || null;
+        cacheHitRate = activeChat.warmCacheRate ?? activeChat.cacheHitRate ?? null;
       }
       if (Array.isArray(activeChat.contextTimeline) && activeChat.contextTimeline.length >= 2) {
         const tl = activeChat.contextTimeline;
@@ -755,7 +743,7 @@ function formatReport(diskTelemetry, options = {}) {
   const filesReadTok = act.filesReadTokens || 0;
   const commandsCount = act.executedCommands || 0;
   const commandsTok = act.commandsTokens || 0;
-  const imagesCount = act.imagesAnalyzed || 0;
+  const imagesCount = act.analyzedImages ?? act.imagesAnalyzed ?? 0;
   const imagesTok = act.imagesTokens || 0;
 
   // Intelligence & Cache
@@ -783,16 +771,16 @@ function formatReport(diskTelemetry, options = {}) {
   // Helper border builders
   const borderTop = (title) => {
     const t = title ? `── ${title} ` : '';
-    const rem = Math.max(0, boxWidth - 3 - stripAnsi(t).length);
-    return color.zinc(`┌${t}${'─'.repeat(rem)}┐`);
+    const rem = Math.max(0, boxWidth - 2 - stripAnsi(t).length);
+    return color.zinc(`┌${t}${'─'.repeat(rem)}`);
   };
   const borderMid = (title) => {
     const t = title ? `── ${title} ` : '';
-    const rem = Math.max(0, boxWidth - 3 - stripAnsi(t).length);
-    return color.zinc(`├${t}${'─'.repeat(rem)}┤`);
+    const rem = Math.max(0, boxWidth - 2 - stripAnsi(t).length);
+    return color.zinc(`├${t}${'─'.repeat(rem)}`);
   };
-  const borderBot = () => color.zinc(`└${'─'.repeat(boxWidth - 2)}┘`);
-  const row = (content) => color.zinc('│ ') + padLine(content, contentWidth) + color.zinc(' │');
+  const borderBot = () => color.zinc(`└${'─'.repeat(boxWidth - 2)}`);
+  const row = (content) => color.zinc('│ ') + content;
 
   // Title & Header
   lines.push(borderTop(`Context Health & Headroom (${active.title || 'Active Session'})`));
@@ -821,12 +809,13 @@ function formatReport(diskTelemetry, options = {}) {
 
   // Section 2: Operational Footprint
   lines.push(borderMid('Codebase Impact & Operational Footprint'));
-  const repStr = `💬 Assistant Replies: ${color.purple(repliesCount + ' (' + formatTok(repliesTok) + ' tok)')}`;
-  const filesStr = `📂 Files in Memory: ${color.cyan(filesReadCount + ' (' + formatTok(filesReadTok) + ' tok)')}`;
+  const tokSuffix = (tok) => (tok > 0 ? ' (' + formatTok(tok) + ' tok)' : '');
+  const repStr = `💬 Assistant Replies: ${color.purple(repliesCount + tokSuffix(repliesTok))}`;
+  const filesStr = `📂 Files in Memory: ${color.cyan(filesReadCount + tokSuffix(filesReadTok))}`;
   lines.push(row(`${padLine(repStr, 40)} ${filesStr}`));
 
-  const cmdStr = `💻 Commands Executed: ${color.emerald(commandsCount + ' (' + formatTok(commandsTok) + ' tok)')}`;
-  const imgStr = `🖼️  Images Analyzed: ${color.amber(imagesCount + ' (' + formatTok(imagesTok) + ' tok)')}`;
+  const cmdStr = `💻 Commands Executed: ${color.emerald(commandsCount + tokSuffix(commandsTok))}`;
+  const imgStr = `🖼️  Images Analyzed: ${color.amber(imagesCount + tokSuffix(imagesTok))}`;
   lines.push(row(`${padLine(cmdStr, 40)} ${imgStr}`));
 
   // Section 3: Intelligence & Cache
@@ -885,11 +874,11 @@ function formatWatchDashboard(diskTelemetry, options = {}) {
 
   const borderMid = (title) => {
     const t = title ? `── ${title} ` : '';
-    const rem = Math.max(0, boxWidth - 3 - stripAnsi(t).length);
-    return color.zinc(`├${t}${'─'.repeat(rem)}┤`);
+    const rem = Math.max(0, boxWidth - 2 - stripAnsi(t).length);
+    return color.zinc(`├${t}${'─'.repeat(rem)}`);
   };
-  const borderBot = () => color.zinc(`└${'─'.repeat(boxWidth - 2)}┘`);
-  const row = (content) => color.zinc('│ ') + padLine(content, contentWidth) + color.zinc(' │');
+  const borderBot = () => color.zinc(`└${'─'.repeat(boxWidth - 2)}`);
+  const row = (content) => color.zinc('│ ') + content;
 
   const extraLines = [];
 
@@ -959,10 +948,10 @@ function runWatch(intervalMs = 2000) {
     process.stdout.write('\x1b[?25l');
   }
 
-  const refresh = () => {
+  const refresh = async () => {
     if (!isRunning) return;
     try {
-      const data = telemetryReader.readAllTelemetry();
+      const data = await telemetryReader.readAllTelemetry();
       saveCliTelemetryCache();
       const output = formatWatchDashboard(data);
       const timeStr = new Date().toLocaleTimeString();
@@ -991,13 +980,19 @@ function runWatch(intervalMs = 2000) {
     }
   };
 
-  // Initial render
-  refresh();
-  const timer = setInterval(refresh, intervalMs);
+  // Sequential async watch loop (prevents overlapping scans on slow disks)
+  let timer = null;
+  const loop = async () => {
+    await refresh();
+    if (isRunning) {
+      timer = setTimeout(loop, intervalMs);
+    }
+  };
+  loop();
 
   const cleanup = () => {
     isRunning = false;
-    clearInterval(timer);
+    if (timer) clearTimeout(timer);
     if (process.stdout.isTTY) {
       process.stdout.write('\x1b[?25h\n');
     } else {
@@ -1019,6 +1014,10 @@ function runWatch(intervalMs = 2000) {
  * when installed as an agy plugin or invoked via `agyt setup`.
  */
 function setupPluginIntegration(options = {}) {
+  const env = options.env || process.env;
+  if (options.isSessionStartHook && (env.ANTIGRAVITY_EXECUTABLE_DATA_DIR || env.ANTIGRAVITY_SIDECAR_ID || env.ANTIGRAVITY_APP_VERSION)) {
+    return { statusLineUpdated: false, shimsWritten: [], skippedHost: 'antigravity-2.0' };
+  }
   const home = options.homeDir || os.homedir();
   const pluginRoot = options.pluginRoot || process.env.PLUGIN_ROOT || path.resolve(__dirname, '..');
   const cliEntry = path.join(pluginRoot, 'bin', 'cli.js');
@@ -1171,6 +1170,10 @@ ${color.bold('COMMANDS:')}
   ${color.cyan('statusline')}    Ambient Powerline-style footer for agy settings.json
   ${color.cyan('report')}        Print one-shot Unicode context diagnostic box (Default)
   ${color.cyan('--watch, -w')}   Launch live split-pane terminal monitor (auto-refresh 2s)
+  ${color.cyan('--doctor')}      Check Language Server RPC, SQLite engine, and plugin setup
+  ${color.cyan('update')}        Check/install updates (--check to only check, --dry-run to preview)
+  ${color.cyan('setup')}         Configure agyt statusLine hook and global CLI shims
+  ${color.cyan('uninstall')}     Remove agyt statusLine integration and global shims
   ${color.cyan('--help, -h')}    Show this help message
   ${color.cyan('--version, -v')} Show version info
 
@@ -1187,7 +1190,7 @@ ${color.bold('AGY INTEGRATION (~/.gemini/antigravity-cli/settings.json):')}
 
   // 2. Version flag
   if (command === '--version' || command === '-v' || command === 'version') {
-    let version = '1.2.2';
+    let version = '1.3.0';
     try {
       const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8'));
       version = pkg.version || version;
@@ -1198,7 +1201,7 @@ ${color.bold('AGY INTEGRATION (~/.gemini/antigravity-cli/settings.json):')}
 
   // 2b. Plugin / CLI Auto-Setup (--setup-plugin for SessionStart hook, or `agyt setup`)
   if (command === '--setup-plugin' || command === 'setup') {
-    const res = setupPluginIntegration();
+    const res = setupPluginIntegration({ isSessionStartHook: command === '--setup-plugin' });
     if (command === '--setup-plugin') {
       process.stdout.write('{}\n');
     } else {
@@ -1207,6 +1210,116 @@ ${color.bold('AGY INTEGRATION (~/.gemini/antigravity-cli/settings.json):')}
       console.log(`  CLI shims written:     ${res.shimsWritten.length > 0 ? res.shimsWritten.join(', ') : 'up to date'}`);
     }
     process.exit(0);
+  }
+
+  // 2e. Runtime Contract Self-Diagnostics (`agyt --doctor`)
+  if (command === '--doctor' || command === 'doctor') {
+    const pluginRoot = path.resolve(__dirname, '..');
+    const engine = telemetryReader && telemetryReader.resolveEngineTier ? telemetryReader.resolveEngineTier() : { tier: 'unknown' };
+    let lsEndpoint = null;
+    let lsReachable = false;
+    try {
+      const lsClient = require('../lsClient');
+      lsEndpoint = await lsClient.discoverEndpoint(true);
+      if (lsEndpoint) {
+        try {
+          const probe = await lsClient.retrieveUserQuotaSummary({ timeoutMs: 1200 });
+          lsReachable = Boolean(probe);
+        } catch (_) {
+          lsReachable = false;
+        }
+      }
+    } catch (_) {}
+    let pluginName = '';
+    try {
+      const m = JSON.parse(fs.readFileSync(path.join(pluginRoot, 'plugin.json'), 'utf8'));
+      pluginName = (m && m.name) || '';
+    } catch (_) {}
+    const checks = [
+      { name: 'Node Runtime', ok: true, detail: process.version },
+      { name: 'SQLite Engine Tier', ok: engine.tier !== 'none', detail: engine.tier },
+      { name: 'Language Server RPC', ok: Boolean(lsEndpoint && lsReachable), detail: lsEndpoint ? `${lsEndpoint.protocol}://${lsEndpoint.host}:${lsEndpoint.port} (${lsEndpoint.source}${lsReachable ? ', reachable' : ', unreachable/stale'})` : 'not running' },
+      { name: 'plugin.json', ok: fs.existsSync(path.join(pluginRoot, 'plugin.json')), detail: 'manifest present' }
+    ];
+    if (pluginName !== 'antigravity-telemetry-cli') {
+      checks.push({ name: 'sidecar.json', ok: fs.existsSync(path.join(pluginRoot, 'sidecars', 'antigravity-telemetry', 'sidecar.json')), detail: 'Antigravity 2.0 sidecar manifest' });
+    }
+    console.log(color.bold('\nAntigravity Telemetry — Contract Diagnostics (--doctor)\n'));
+    for (const c of checks) {
+      const badge = c.ok ? color.emerald('[PASS]') : color.amber('[WARN]');
+      console.log(`  ${badge} ${c.name}: ${color.zinc(c.detail)}`);
+    }
+    try {
+      const uc = require('../updateChecker');
+      const uCachePath = path.join(os.homedir(), '.gemini', 'antigravity-cli', 'update-check.json');
+      const cached = uc.readUpdateCache(uCachePath);
+      const pkg = JSON.parse(fs.readFileSync(path.join(pluginRoot, 'package.json'), 'utf8'));
+      const curVer = (pkg && pkg.version) || '1.3.0';
+      if (cached && cached.latestVersion && uc.compareSemver(cached.latestVersion, curVer) > 0) {
+        let pName = '';
+        try { pName = JSON.parse(fs.readFileSync(path.join(pluginRoot, 'plugin.json'), 'utf8')).name || ''; } catch (_) {}
+        const hint = uc.getUpdateHint(uc.detectInstallSource(pluginRoot), pName);
+        console.log(`\n  ${color.dim(`Update available: v${curVer} → v${cached.latestVersion} — run '${hint}'`)}`);
+      }
+    } catch (_) {}
+    console.log('');
+    process.exit(0);
+  }
+
+  // 2f. Silent background update check (spawned detached by `agyt report`)
+  if (command === '--check-update-bg') {
+    try {
+      const uc = require('../updateChecker');
+      const pluginRoot = path.resolve(__dirname, '..');
+      const pkg = JSON.parse(fs.readFileSync(path.join(pluginRoot, 'package.json'), 'utf8'));
+      const curVer = (pkg && pkg.version) || '1.3.0';
+      const uCachePath = path.join(os.homedir(), '.gemini', 'antigravity-cli', 'update-check.json');
+      await uc.checkForUpdate({ currentVersion: curVer, cachePath: uCachePath, pluginRoot, force: false, timeoutMs: 2500 });
+    } catch (_) {}
+    process.exit(0);
+  }
+
+  // 2g. CLI Self-Update (`agyt update` / `--update`)
+  if (command === 'update' || command === '--update') {
+    const checkOnly = args.includes('--check');
+    const dryRun = args.includes('--dry-run');
+    const pluginRoot = path.resolve(__dirname, '..');
+    let curVer = '1.3.0';
+    try {
+      const pkg = JSON.parse(fs.readFileSync(path.join(pluginRoot, 'package.json'), 'utf8'));
+      curVer = (pkg && pkg.version) || curVer;
+    } catch (_) {}
+    try {
+      let uc = null;
+      try {
+        uc = require('../updateChecker');
+      } catch (_) {
+        console.log(color.amber('Self-update is only available for standalone CLI / plugin installs (excluded from the VS Code .vsix package).'));
+        process.exit(0);
+      }
+      const uCachePath = path.join(os.homedir(), '.gemini', 'antigravity-cli', 'update-check.json');
+      const res = await uc.performCliUpdate({ pluginRoot, currentVersion: curVer, checkOnly, dryRun, cachePath: uCachePath });
+      if (res.updated) {
+        try { setupPluginIntegration({ isSessionStartHook: false }); } catch (_) {}
+        console.log(color.emerald(res.message));
+        process.exit(0);
+      } else if (res.ok && !res.updateAvailable) {
+        console.log(color.emerald(res.message));
+        process.exit(0);
+      } else if (checkOnly && res.ok && res.updateAvailable) {
+        console.log(color.amber(res.message));
+        process.exit(0);
+      } else if (dryRun && res.ok) {
+        console.log(color.cyan(res.message));
+        process.exit(0);
+      } else {
+        console.error(color.red(res.message || 'Update failed.'));
+        process.exit(1);
+      }
+    } catch (err) {
+      console.error(color.red(`Update failed: ${err && err.message ? err.message : String(err)}`));
+      process.exit(1);
+    }
   }
 
   // 2c. Clean Uninstall (`agyt uninstall` / `--uninstall-plugin`)
@@ -1227,7 +1340,7 @@ ${color.bold('AGY INTEGRATION (~/.gemini/antigravity-cli/settings.json):')}
           const rawCache = readRawTelemetryCache();
           if (rawCache) telemetryReader.loadAnalysisCache(rawCache);
         }
-        telemetryReader.readAllTelemetry();
+        await telemetryReader.readAllTelemetry();
         saveCliTelemetryCache();
       }
     } catch (_) {
@@ -1302,10 +1415,33 @@ ${color.bold('AGY INTEGRATION (~/.gemini/antigravity-cli/settings.json):')}
       const rawCache = readRawTelemetryCache();
       if (rawCache) telemetryReader.loadAnalysisCache(rawCache);
     }
-    const data = telemetryReader.readAllTelemetry();
+    const data = await telemetryReader.readAllTelemetry();
     saveCliTelemetryCache();
     const report = formatReport(data);
     console.log('\n' + report + '\n');
+    try {
+      const uc = require('../updateChecker');
+      const pluginRoot = path.resolve(__dirname, '..');
+      const pkg = JSON.parse(fs.readFileSync(path.join(pluginRoot, 'package.json'), 'utf8'));
+      const curVer = (pkg && pkg.version) || '1.3.0';
+      const uCachePath = path.join(os.homedir(), '.gemini', 'antigravity-cli', 'update-check.json');
+      const cached = uc.readUpdateCache(uCachePath);
+      if (cached && cached.latestVersion && uc.compareSemver(cached.latestVersion, curVer) > 0) {
+        let pName = '';
+        try { pName = JSON.parse(fs.readFileSync(path.join(pluginRoot, 'plugin.json'), 'utf8')).name || ''; } catch (_) {}
+        const hint = uc.getUpdateHint(uc.detectInstallSource(pluginRoot), pName);
+        console.log(color.dim(`Update available: v${curVer} → v${cached.latestVersion} — run '${hint}'\n`));
+      }
+      if (!uc.isCacheFresh(cached)) {
+        const { spawn } = require('child_process');
+        const child = spawn(process.execPath, [__filename, '--check-update-bg'], {
+          detached: true,
+          stdio: 'ignore',
+          windowsHide: true
+        });
+        child.unref();
+      }
+    } catch (_) {}
     process.exit(0);
   } catch (err) {
     console.error(color.red(`Failed to read telemetry: ${err.message}`));
