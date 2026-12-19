@@ -233,7 +233,7 @@ Target: make [dashboardHtml.js](file:///g:/web%20dev/antigravity-telemetry/dashb
   - **Interactive Drill-Down**: Clicking any day bar filters the `Sessions` list to conversations active on that date.
   - **Period Summary Strip**: Period total tokens, period cache hit/volume rate, active sessions count, and Model / Workspace / Session rankings.
 - **Data & Bandwidth Invariants**:
-  - Backed by a compact per-chat `dailyBuckets` map (`YYYY-MM-DD -> { fresh, cached, output, calls }`) in `telemetryReader.js` (using `transcript.jsonl` `created_at` / `steps.metadata` timestamps with `mtimeMs` fallback for legacy DB-only chats) so multi-day chats attribute tokens accurately without bypassing `prepareConversationsForWebview()` stripping (`AGENTS.md` §2B).
+  - Backed by a compact per-chat `dailyBuckets` map (`YYYY-MM-DD -> { fresh, cached, output, calls }`) in `telemetryReader.js` (currently keyed by conversation `mtimeMs` local date in `v1.3.0`; per-turn `steps.metadata` / JSONL `created_at` attribution is scheduled for `v1.3.1`) without bypassing `prepareConversationsForWebview()` stripping (`AGENTS.md` §2B).
   - Deduplicate parent + child subagent rollups (with an *Include Subagents* toggle) and clearly label All-Time totals as saved sessions on disk (since 7-layer deletion removes deleted DBs).
 
 ### 11.2 Separated Cache Intelligence (Dead/All-Time vs. Recent/Warm)

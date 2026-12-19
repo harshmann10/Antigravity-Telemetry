@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.3.1] - 2026-12-19
+
+### Hotfix: Restore Dashboard & Sidecar Rendering
+
+#### Fixed
+- **Dashboard Startup Crash (`ui/client.js`)**: Hoisted `pKey` to function scope inside `updateQuotaBadge()` so multi-bucket quota rendering no longer throws `ReferenceError: pKey is not defined` and blanks both the VS Code dashboard and Antigravity 2.0 Sidecar on load.
+- **Runtime Smoke Test (`scripts/self-check.js`)**: Added a live-shaped `vm.runInNewContext` test rendering `renderDetail()` + multi-bucket quota (`434` passing assertions).
+- **Documentation (`README.md`)**: Reorganized Option 4 (CLI) and Option 5 (Antigravity 2.0 Sidecar App Plugin) with end-user GitHub Release install and sidecar enablement steps.
+
+---
+
 ## [1.3.0] - 2026-12-19
 
 ### 🚀 Async 3-Tier SQLite Engine, Live Quotas & Antigravity 2.0 Sidecar UI

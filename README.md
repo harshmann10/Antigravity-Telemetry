@@ -286,39 +286,65 @@ agyt             # Print full Diagnostic Box Report
 agyt -w          # Launch Live Split-Pane Monitor (auto-refreshes every 2s)
 ```
 
+*To verify setup or check for CLI updates:*
+```bash
+agyt --doctor         # Verify SQLite tier, Language Server RPC, and plugin manifests
+agyt update --check   # Check GitHub Releases without modifying files
+agyt update           # Verify SHA256SUMS.txt and update in place
+```
+
 *To cleanly uninstall:*
 ```bash
 agyt uninstall && agy plugin uninstall antigravity-telemetry
 ```
 *(Or run `/statusline delete` inside `agy` and `agy plugin uninstall antigravity-telemetry`.)*
 
----
-
-## 📋 Compatibility & Prerequisites
-
-- **Supported Environments**: VS Code, VS Code Insiders, Antigravity 2.0 (Auxiliary Sidecar Plugin), Antigravity IDE, VSCodium, Cursor, Windsurf, and Gitpod.
-- **Operating Systems**: Windows, macOS, and Linux.
-- **Prerequisites**:
-  - Google Antigravity installed (telemetry is auto-detected from `~/.gemini/antigravity` and/or `~/.gemini/antigravity-cli`).
-  - Zero runtime setup on Node $\ge$ 22.5 (uses built-in `node:sqlite`), with automatic fallback to `sqlite3` CLI (`antigravity.sqlitePath`) or `transcript.jsonl`.
+*Tip: Want only the CLI toolkit without the Antigravity 2.0 sidecar? Download `antigravity-telemetry-cli-v*.zip` from [GitHub Releases](https://github.com/harshmann10/Antigravity-Telemetry/releases/latest), unzip it, and run `agy plugin install "<unzipped-folder>"`.*
 
 ---
 
-### Option 5: Antigravity 2.0 Sidecar Plugin (`antigravity-telemetry-app`)
-Generate clean single-surface plugin bundles and install the auxiliary sidebar plugin for Antigravity 2.0:
+### Option 5: Antigravity 2.0 App / Sidecar Plugin (`antigravity-telemetry-app`)
+Run the full visual dashboard natively inside **Antigravity 2.0** (both the right auxiliary pane `AUX_PANE` and the full-width left sidebar tab `SIDEBAR`).
+
+#### A. Install from GitHub Releases (Recommended)
+1. Download **`antigravity-telemetry-app-v*.zip`** from [GitHub Releases](https://github.com/harshmann10/Antigravity-Telemetry/releases/latest) *(optional: verify its hash against `SHA256SUMS.txt`)*.
+2. Unzip it to a folder (e.g., `antigravity-telemetry-app`).
+3. Install and enable the plugin:
+   ```bash
+   agy plugin install "<path-to-unzipped-folder>"
+   agy plugin enable antigravity-telemetry-app
+   ```
+4. **Enable the Sidecar** in Antigravity 2.0 (sidecars are disabled by default for security):
+   - Open **Plugins Manager** inside Antigravity 2.0 and toggle the **Telemetry** sidecar on — **or** add the entry below to `~/.gemini/config/config.json` (preserving any existing keys):
+     ```json
+     "sidecars": {
+       "antigravity-telemetry-app": { "enabled": true }
+     }
+     ```
+5. Reload/reopen Antigravity 2.0 — **Telemetry** appears in both the right auxiliary pane and the left sidebar. Use the **Check Updates** button inside the `⚙` filter drawer to check for newer releases.
+
+#### B. Build & Install from Source
 ```bash
 node scripts/build-plugins.js
 agy plugin validate "./dist/plugins/antigravity-telemetry-app" --strict
 agy plugin install "./dist/plugins/antigravity-telemetry-app"
 agy plugin enable antigravity-telemetry-app
 ```
-Run `agyt --doctor` anytime to verify your SQLite tier, local Language Server connection, and plugin manifests.
 
-To check for or install plugin updates:
+*To uninstall:*
 ```bash
-agyt update --check   # Check GitHub Releases without modifying files
-agyt update           # Verify SHA256SUMS.txt and update in place
+agy plugin uninstall antigravity-telemetry-app
 ```
+
+---
+
+## 📋 Compatibility & Prerequisites
+
+- **Supported Environments**: VS Code, VS Code Insiders, Antigravity 2.0 (Auxiliary & Sidebar Sidecar Plugin), Antigravity IDE, VSCodium, Cursor, Windsurf, and Gitpod.
+- **Operating Systems**: Windows, macOS, and Linux.
+- **Prerequisites**:
+  - Google Antigravity installed (telemetry is auto-detected from `~/.gemini/antigravity` and/or `~/.gemini/antigravity-cli`).
+  - Zero runtime setup on Node $\ge$ 22.5 (uses built-in `node:sqlite`), with automatic fallback to `sqlite3` CLI (`antigravity.sqlitePath`) or `transcript.jsonl`.
 
 ---
 
@@ -329,7 +355,7 @@ A zero-dependency test suite verifies protobuf decoding, math calculations, incr
 ```bash
 node scripts/self-check.js
 ```
-*Runs **433 assertions across 18 sections** without external test frameworks.*
+*Runs **434 assertions across 18 sections** without external test frameworks.*
 
 ### Rebuilding Dashboard Stylesheet
 `media/dashboard.css` is pre-compiled and committed to guarantee zero runtime dependencies. If you modify Tailwind classes in `dashboardHtml.js` or `ui/*.js`, re-build it:

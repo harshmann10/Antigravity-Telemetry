@@ -1146,6 +1146,7 @@
       const pickValid = (b) => (b && typeof b === 'object' && b.disabled !== true && (b.remaining_fraction != null || b.remaining_percentage != null)) ? b : null;
       let qBucket = null;
       let wBucket = null;
+      let pKey = '';
       let allEntries = [];
 
       if (currentQuota && typeof currentQuota === 'object') {
@@ -1171,7 +1172,7 @@
             const findE = (pred) => allEntries.find(([k]) => pred(k));
             const pEntry = findE(k => k === pool + '-5h') || findE(k => matchesPool(k) && is5h(k)) || findE(k => k === pool + '-weekly') || findE(matchesPool) || findE(is5h) || allEntries[0];
             qBucket = pEntry ? pEntry[1] : null;
-            const pKey = pEntry ? pEntry[0] : '';
+            pKey = pEntry ? pEntry[0] : '';
             const wEntry = findE(k => k === pool + '-weekly' && k !== pKey) || findE(k => matchesPool(k) && isWk(k) && k !== pKey) || findE(k => isWk(k) && k !== pKey);
             wBucket = wEntry ? wEntry[1] : null;
           }

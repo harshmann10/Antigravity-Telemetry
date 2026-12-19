@@ -2341,8 +2341,8 @@ async function testStage2And3Upgrades() {
     const rootPkg = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8'));
     const rootPlugin = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'plugin.json'), 'utf8'));
     const sidecarPkg = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'sidecars', 'antigravity-telemetry', 'package.json'), 'utf8'));
-    check('all manifests aligned on version 1.3.0',
-        rootPkg.version === '1.3.0' && rootPlugin.version === '1.3.0' && sidecarPkg.version === '1.3.0');
+    check('all manifests aligned on version 1.3.1',
+        rootPkg.version === '1.3.1' && rootPlugin.version === '1.3.1' && sidecarPkg.version === '1.3.1');
 
     const releaseYml = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'release.yml'), 'utf8');
     check('release.yml zips and attaches single-surface plugin bundles alongside VSIX',
@@ -2450,6 +2450,59 @@ async function testUpdateCheckerAndPolish() {
     const releaseYml = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'release.yml'), 'utf8');
     check('release.yml generates and attaches SHA256SUMS.txt',
         releaseYml.includes('SHA256SUMS.txt') && releaseYml.includes('sha256sum'));
+
+    // Runtime smoke test for updateQuotaBadge / renderDetail with live-shaped multi-bucket quota (catches scoping bugs like pKey ReferenceError)
+    const vm = require('vm');
+    const { getDashboardHtml } = require('../dashboardHtml');
+    const smokeEls = new Map();
+    const smokeEl = (id) => {
+        if (!smokeEls.has(id)) {
+            const cls = new Set();
+            smokeEls.set(id, {
+                id, textContent: '', innerHTML: '', value: '', title: '', disabled: false, checked: true, open: true, className: '', style: {}, tagName: 'DIV',
+                classList: { add: (...a) => a.forEach(x => cls.add(x)), remove: (...a) => a.forEach(x => cls.delete(x)), contains: x => cls.has(x), toggle: (x, f) => f ? cls.add(x) : cls.delete(x) },
+                appendChild() {}, removeChild() {}, setAttribute() {}, removeAttribute() {}, getAttribute() { return ''; },
+                addEventListener() {}, querySelector() { return null; }, querySelectorAll() { return []; },
+                getBoundingClientRect() { return { width: 380, height: 180, left: 0, top: 0 }; },
+                closest() { return null; }, focus() {}, scrollIntoView() {}
+            });
+        }
+        return smokeEls.get(id);
+    };
+    const smokeDoc = {
+        hidden: false, body: smokeEl('body'), documentElement: smokeEl('html'),
+        getElementById: id => smokeEl(id), querySelector: () => null, querySelectorAll: () => [],
+        createElement: () => smokeEl('el_' + Math.random()), createElementNS: () => smokeEl('svg_' + Math.random()),
+        addEventListener() {}, activeElement: null
+    };
+    const smokeWin = {
+        innerWidth: 380, innerHeight: 800, document: smokeDoc, location: { search: '' },
+        addEventListener() {}, dispatchEvent() {}, setInterval() { return 1; }, setTimeout() { return 1; }, clearTimeout() {},
+        requestAnimationFrame() { return 1; }, cancelAnimationFrame() {},
+        getComputedStyle() { return { getPropertyValue() { return ''; }, backgroundColor: 'rgb(24,24,27)' }; },
+        acquireVsCodeApi: () => ({ postMessage() {} }),
+        navigator: {}, MutationObserver: class { observe() {} }
+    };
+    const smokeHtml = getDashboardHtml(
+        [{ id: '11111111-1111-1111-1111-111111111111', title: 'Smoke Test Chat', mtimeMs: Date.now(), storageMB: '1.2', stats: { calls: 3, grandTotal: 5000, totalInput: 4000, totalCached: 3000, totalNonCached: 1000, totalOutput: 1000, currentContext: 4000, contextLimit: 256000, contextTimeline: [{ turn: 1, input: 4000, cached: 3000, fresh: 1000, output: 200 }], modelName: 'gemini-4-hydrogen', modelLineages: [], dailyBuckets: {} } }],
+        '11111111-1111-1111-1111-111111111111',
+        { isSidecar: false, nonce: 'smoke', version: '1.3.0', quota: { updated_at: Date.now(), 'gemini-5h': { remaining_fraction: 0.92, reset_in_seconds: 3600 }, 'gemini-weekly': { remaining_fraction: 0.85, reset_in_seconds: 86400 } } }
+    );
+    const smokeScripts = [...smokeHtml.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)];
+    let smokeOk = false;
+    let smokeErr = '';
+    try {
+        vm.runInNewContext(smokeScripts[smokeScripts.length - 1][1], {
+            window: smokeWin, document: smokeDoc, console, Map, Set, Date, Math, JSON, Array, Object, Number, String, Boolean, RegExp, Error, Promise,
+            parseInt, parseFloat, isNaN, isFinite, encodeURIComponent, decodeURIComponent, encodeURI,
+            setTimeout: () => 1, clearTimeout() {}, setInterval: () => 1, requestAnimationFrame: () => 1, cancelAnimationFrame() {},
+            getComputedStyle: smokeWin.getComputedStyle, MutationObserver: smokeWin.MutationObserver, acquireVsCodeApi: smokeWin.acquireVsCodeApi
+        });
+        smokeOk = smokeEl('chatTitle').textContent === 'Smoke Test Chat' && smokeEl('quotaBadgeVal').textContent.includes('92%');
+    } catch (e) {
+        smokeErr = e.stack || e.message;
+    }
+    check('dashboard runtime smoke test renders chat + multi-bucket quota without throwing', smokeOk, smokeErr || smokeEl('quotaBadgeVal').textContent);
 }
 
     await testChartLayerIntegrity();

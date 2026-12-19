@@ -3,6 +3,12 @@
 Technical and architectural notes for Antigravity Telemetry, grouped by development and review phases.
 For the user-facing release notes, see [`CHANGELOG.md`](./CHANGELOG.md).
 
+## 2026-12-19 — v1.3.1: Hotfix for `pKey` ReferenceError in `updateQuotaBadge()`
+
+- **Fixed (`ui/client.js`)**: Hoisted `let pKey = '';` to function scope in `updateQuotaBadge()` (previously block-scoped inside `if (allEntries.length > 0)`), preventing an uncaught `ReferenceError` during initial `renderDetail()` whenever quota data is present in VS Code or Antigravity 2.0 Sidecar.
+- **Verification (`scripts/self-check.js`)**: Added a `vm.runInNewContext` runtime smoke test verifying `renderDetail()` + multi-bucket quota renders cleanly without throwing (**434 passed, 0 failed**), and bumped manifests to `1.3.1`.
+- **Docs (`README.md`)**: Moved Option 5 (Antigravity 2.0 Sidecar App Plugin) before `Compatibility & Prerequisites`, separated CLI commands (`--doctor`, `update`) into Option 4, and added end-user ZIP install + Plugins Manager enablement steps.
+
 ## 2026-12-19 — v1.3.0: Async 3-Tier Engine, Modular Sidecar UI, Self-Updater & Antigravity 2.0 Overhaul
 
 - **3-Tier Non-Blocking Engine & Cache v2 (`telemetryReader.js`, `extension.js`)**:
