@@ -106,6 +106,9 @@ Root Message
  │    │    └── Tag 10 (Message)
  │    │         ├── Tag 1 (Varint): CURRENT CONTEXT TOKENS (authoritative input context)
  │    │         └── Tag 4 (Varint): CONTEXT CEILING (default 256000)
+ │    ├── Tag 11 (Message: Duration): Native TTFT (`Tag 1`: seconds, `Tag 2`: nanos)
+ │    ├── Tag 12 (Message: Duration): Native Streaming Duration (`Tag 1`: seconds, `Tag 2`: nanos)
+ │    ├── Tag 14 (Varint): Retry count (`retryCount > 0` excluded from speed/TTFT stats)
  │    └── Tag 20 (Message, repeated): Key/value runtime execution pairs
  ├── Tag 4 (String): Conversation UUID
  └── Tag 8 (Message): Internal routing metadata
@@ -119,6 +122,12 @@ Root Message
   const visualCached = Math.min(pt.cached || 0, pt.input || 0);
   ```
   *(Prevents API cache prefixes from exceeding trajectory context lines after tool pruning).*
+
+### Timing & Throughput Derivations (`TTFT` / `TPS` via `gen_metadata`):
+- **Single-source extraction**: Read `Tag 1 → Tag 11` (`ttftMs = sec * 1000 + nanos / 1e6`), `Tag 1 → Tag 12` (`streamMs`), and `Tag 1 → Tag 14` (`retryCount`) directly inside the existing `gen_metadata` loop (no `steps.metadata` timestamp join needed).
+- **End-to-End Throughput (`effTps`, primary)**: `outputTokens / ((ttftMs + streamMs) / 1000)` on turns with `totalMs >= 500`, `retryCount === 0`, non-compaction (`step_type !== 23`), and `ttftMs <= totalMs + 10`. Session weighted average `sum(eligibleOut) / sum(eligibleTotalSec)` additionally requires `outputTokens >= 50`.
+- **Decode Speed (`decodeTps`, turn tooltip only)**: `outputTokens / (streamMs / 1000)` strictly gated to `streamMs >= 500 && (responseTokens >= 150 || thinkingTokens === 0)` so hidden pre-TTFT thinking on short tool calls cannot inflate stream speed.
+- **Session TTFT**: Report Median (`p50TtftMs`) across eligible non-compaction, non-retried turns. Tier 3 (`transcript.jsonl` fallback) returns `null` for all TPS/TTFT fields.
 
 ### Subagent Role Extraction (`raw_summary`):
 In `conversation_summaries.db`, subagents store a binary protobuf blob in `raw_summary`.
@@ -198,6 +207,7 @@ CREATE TABLE `steps` (
 - `step_type = 17`: System control & status events.
 - `step_type = 23`: Context compaction / truncation boundaries.
 - `step_type = 101`: Internal asynchronous notification messages.
+- `steps.metadata` (`Tag 1`: `Timestamp` → `Tag 1` = `seconds`): Supplies lightweight per-turn `createdAt` timestamps for `dailyBuckets` without parsing full `step_payload` blobs.
 
 ### Activity Extraction (`extractSessionActivity`):
 Extracts operational metrics displayed in the **Session Operations & Activity** card:
@@ -285,4 +295,22 @@ Data characteristics from real production installations (useful for testing and 
 
 ### Local Quota Bridge (`quota_cache.json`) & Standalone CLI Cache (`telemetry-cache.json`):
 - **Quota Cache**: `~/.gemini/antigravity-cli/quota_cache.json` (TTL: 2 hours / 7,200,000 ms). Schema: Bucketed `agy` quota snapshot (`gemini-5h`, `gemini-weekly`, `3p-5h`, `3p-weekly`, each with `remaining_fraction`, `reset_time`, `reset_in_seconds`) or flat `{ "remaining_fraction": 0.74, ... }`, plus `"updated_at": <epoch_ms>`. `extractQuotaSnapshot()` normalizes both formats and applies elapsed drift strictly to relative durations (`<= 1e9` seconds).
-- **Standalone CLI Telemetry Cache**: `~/.gemini/antigravity-cli/telemetry-cache.json` (written atomically via `telemetry-cache.<pid>.tmp` by `agyt` / `agyt -w` / `--refresh-cache`). `readRawTelemetryCache()` selects the freshest valid cache by `mtimeMs` across the CLI cache and editor `globalStorage` paths, and `statusline` spawns a detached `--refresh-cache` (`windowsHide: true` across parent and `telemetryReader.js` `sqlite3` calls, `'running'`/`'done'` lockfile with 30s in-flight / 5s post-completion cooldown) when missing/stale so CLI-only users require zero VS Code dependency.
+- **Standalone CLI Telemetry Cache**: `~/.gemini/antigravity-cli/telemetry-cache.json` (written atomically via `telemetry-cache.<pid>.tmp` by `agyt` / `agyt -w` / `--refresh-cache`). `readRawTelemetryCache()` selects the freshest valid cache by `mtimeMs` across the CLI cache, editor `globalStorage` paths, and Remote-SSH (`~/.vscode-server`, `~/.antigravity-server`).
+
+---
+
+## 9. Antigravity 2.0 Sidecar Runtime & `lsClient.js` Protocol
+
+- **Manifest Schema (`sidecars/antigravity-telemetry/sidecar.json` + `package.json`)**:
+  - Uses Antigravity's validated Sidecar manifest fields (`command`, `args`, `restart_policy`, `display_name`, `description`, `has_web_ui: true`, `ui_config.views[].entrypoint: "SIDECAR_UI_ENTRYPOINT_AUX_PANE"`). Rejects legacy/custom keys (`id`, `name`, `ui_entrypoint`) in `agy plugin validate --strict`.
+  - Requires `{ "type": "module" }` in `sidecars/antigravity-telemetry/package.json` alongside `import.meta.url` path resolution (host sets process `cwd` to `sidecars/<id>/`).
+- **`sidecar_sdk` Runtime API (`sidecars/antigravity-telemetry/main.mjs`)**:
+  - Registers routes on `new SidecarApp()` via `.page('/', handler)`, `.api('/route', handler, 'GET' | 'POST')`, and starts via `app.run()` (never `.get()` / `.serve()`).
+  - Returning plain objects from `app.api()` auto-serializes JSON; binary/CSS routes return `new Response(body, { contentType })`.
+  - Injects `<script src="/preload.js"></script>` in HTML and communicates via `window.sidecar.fetch(...)` (`X-Sidecar-Background-Poll: 1`) + `window.sidecar.ui.toggleAuxPane({ tabType: 'fileView', uri })`.
+- **Sidecar Data & Cache Paths (`ANTIGRAVITY_EXECUTABLE_DATA_DIR`)**:
+  - Points to `~/.gemini/antigravity/sidecar_data/<id>/data/` (used strictly for the sidecar's own `telemetry-cache.json`). Walk up past `sidecar_data` (verifying `conversations/` or `conversation_summaries.db`) to resolve the Antigravity data root.
+- **Loopback Language Server Client (`lsClient.js`)**:
+  - Discovery priority: `ANTIGRAVITY_LS_ADDRESS` + `ANTIGRAVITY_CSRF_TOKEN` → `~/.gemini/*/daemon/hub_*.json` (PID-checked) → OS process/port scan. Cached in memory until `ECONNREFUSED`, timeout, or `401`/`403`.
+  - Scopes `rejectUnauthorized: false` strictly to the loopback `https.Agent` (`127.0.0.1` / `localhost` / `::1`).
+  - ConnectRPC endpoints: `/exa.language_server_pb.LanguageServerService/RetrieveUserQuotaSummary` (filters `disabled: true` & `1970-01-01T00:00:00.000Z` sentinels), `GetAllCascadeTrajectories`, and `ListBackgroundTasks`.

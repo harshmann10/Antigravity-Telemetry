@@ -9,7 +9,7 @@ This file contains the **core architectural invariants, security rules, and deve
 ## 1. Prime Directives & Constraints
 
 1. **Zero npm dependencies**: Use Node.js built-ins and the VS Code Extension API only.
-2. **Zero network, ever**: Every metric is read locally from disk. A wrong number is a parser bug, not a connectivity problem.
+2. **Local-first telemetry, narrow update-check exception**: Every telemetry metric is read locally from disk or via loopback-only (`127.0.0.1` / `localhost`) local `language_server` ConnectRPC (`lsClient.js`, with TLS `rejectUnauthorized: false` scoped strictly to loopback). The **only** permitted outbound HTTPS traffic is `updateChecker.js` (24-hour cached GitHub Releases check and explicit `agyt update` / Sidecar `Check Updates` button, verifying `SHA256SUMS.txt` before extracting). Outbound requests remain strictly disabled in the VS Code `.vsix` extension and in `agyt statusline`. A wrong number is a parser bug, not a connectivity problem.
 3. **Read-only by default**: Antigravity's databases and files must never be written to or mutated, except via the explicit user-triggered `deleteConversation` path.
 4. **Native PowerShell environment**: On Windows, invoke cmdlets and executables directly (`git`, `node`, `Get-ChildItem`). Never wrap in `powershell -Command "..."`.
 
@@ -23,6 +23,12 @@ This file contains the **core architectural invariants, security rules, and deve
 > - An agent may **only** execute git or release commands when the user **explicitly commands it** in the conversation.
 > - Every commit must include a clear, descriptive message (`git commit -m "..."`). Never commit without a message.
 > - Pre-flight test checks (`npm run self-check`) are intentionally omitted from `.github/workflows/release.yml` to keep releases fast; do NOT add them back to the CI workflow.
+>
+> **Release Title & Tagging Rules (MANDATORY on every release `vX.Y.Z`):**
+> - **Never ship a generic copy-paste title**—every release must have a descriptive title (`vX.Y.Z: <Short Summary>`).
+> - **In `CHANGELOG.md`**: Always add a `### <Title>` subtitle line directly under `## [X.Y.Z] - YYYY-MM-DD`; [`scripts/extract-changelog.js`](./scripts/extract-changelog.js) extracts it automatically into `release_title`.
+> - **Priority order in [`.github/workflows/release.yml`](./.github/workflows/release.yml)**: `workflow_dispatch` `release_title` input → annotated git tag line 1 (must start with `vX.Y.Z:` / `v\d+\.\d+`; use `--cleanup=verbatim` if passing `-F <file>`) → `CHANGELOG.md` `### <Title>` → fallback `vX.Y.Z - Antigravity Telemetry`.
+> - **Version & Docs Sync**: Bump `"version"` in both [`package.json`](./package.json) and [`plugin.json`](./plugin.json), and update [`CHANGELOG.md`](./CHANGELOG.md) + [`DEV_CHANGELOG.md`](./DEV_CHANGELOG.md).
 
 ### B. Remote SSH & Distributed IPC Bandwidth
 > [!CAUTION]
@@ -61,7 +67,7 @@ This file contains the **core architectural invariants, security rules, and deve
 > `const visualCached = Math.min(pt.cached || 0, pt.input || 0);` (keep unclamped numbers in the tooltip).
 
 ### G. Deletion Safety & Zero-Residue
-> - **Recycle Bin by default**: Batch-send all 7 asset layers via `recyclePaths()` using PowerShell `RecycleOption.SendToRecycleBin`.
+> - **Recycle Bin / Trash by default**: Batch-send all 7 asset layers via `recyclePaths()` (`win32` PowerShell Recycle Bin, `darwin` Finder/`~/.Trash`, `linux` `gio trash`/`trash-put`).
 > - **Verify before reporting**: The authoritative check is `fs.existsSync()` *after* deletion. Never claim bytes that were not freed.
 > - **Catalog row purged last**: Delete the row in `conversation_summaries` only after files are confirmed gone.
 
@@ -81,7 +87,8 @@ Every row here has caused a real bug in production — keep these rules in mind:
 | **`Number(bigint)` on varints** | Sentinel `2^64-1` leaks into UI as `1.8e19` | Use `safeVarintNumber()` / `numField()` |
 | **Deleting catalog row first** | Locked DB leaves orphaned files with no catalog entry | Verify `existsSync` first, delete row last |
 | **Matching workspaces by folder name**| Renamed folder shows 0 chats; short name matches all | Match by normalized path prefix |
-| **Backticks in dashboard template** | Node.js `SyntaxError` halts entire extension | Use plain text or string escapes |
+| **Backticks in dashboard template** | Node.js `SyntaxError` halts entire extension | Keep JS logic in `ui/client.js` (outside template literals) |
+| **Wrong `SidecarApp` method names** | Sidecar crashes immediately with `exit status 1` | Use `sidecar_sdk` `app.page()`, `app.api(route, fn, method)`, and `app.run()` |
 | **Checking `isRunning` before host check** | Background CLI jobs hijack editor active chat | Prioritize `runningHost > runningCli` before idle chats |
 | **Demoting idle CLI chats behind stale host chats** | Weeks-old host chat sticks on footer over fresh CLI work | Prioritize `(cliMtime > hostMtime ? cliChat : hostChat)` between idle chats |
 | **Legacy `dataSource === 'extension'` setting** | Obsolete setting excludes CLI roots | Auto-migrate to `'auto'` on startup and normalize in `getConfig()` |
@@ -98,16 +105,25 @@ Every row here has caused a real bug in production — keep these rules in mind:
 
 ```text
 ├── package.json          # Manifest: activationEvents, commands, settings, CLI bins (agyt, agy-telemetry)
-├── plugin.json           # Antigravity CLI (agy) plugin manifest
-├── hooks.json            # SessionStart hook auto-wiring statusLine & CLI shims
-├── bin/cli.js            # Standalone 3-in-1 CLI toolkit (statusline, report, --watch)
-├── extension.js          # Lifecycle: status bar, QuickPick, webview panel, file watchers, message router
-├── telemetryReader.js    # Data engine: SQLite queries, protobuf decoder, multi-root discovery, deletion engine
-├── dashboardHtml.js      # Webview UI: Tailwind markup, dual-layer SVG chart, modal, client script
-├── media/                # Styling: tailwind-input.css (source) → dashboard.css (generated, committed)
+├── plugin.json           # Antigravity CLI (agy) & 2.0 plugin manifest
+├── hooks.json            # SessionStart hook auto-wiring statusLine & CLI shims (no-op inside Antigravity 2.0)
+├── bin/cli.js            # Standalone CLI toolkit (statusline, report, --watch, --doctor)
+├── extension.js          # VS Code lifecycle: status bar, QuickPick, webview panel, file watchers, message router
+├── lsClient.js           # Standalone zero-vscode 127.0.0.1 LS ConnectRPC client (quotas, selectQuotaBuckets, live trajectories)
+├── telemetryReader.js    # 3-tier async engine (node:sqlite / async sqlite3 pool / transcript.jsonl), protobuf & analytics
+├── dashboardHtml.js      # Dual-host Webview orchestrator assembling ui/markup.js and ui/client.js
+├── ui/
+│   ├── markup.js         # Decluttered sidebar-first adaptive HTML markup & accordions
+│   └── client.js         # Client runtime: dual transport (vscode / window.sidecar), SVG chart, Forensics, Analytics
+├── sidecars/antigravity-telemetry/
+│   ├── sidecar.json      # Antigravity 2.0 Sidecar manifest (SIDECAR_UI_ENTRYPOINT_AUX_PANE)
+│   ├── package.json      # ESM module boundary for Antigravity 2.0 sidecar runtime
+│   └── main.mjs          # sidecar_sdk SidecarApp server (.page / .api / .run) with ANTIGRAVITY_EXECUTABLE_DATA_DIR walk-up
+├── media/                # Styling: tailwind-input.css (source with @container pane tokens) → dashboard.css (committed)
 ├── scripts/
-│   ├── self-check.js        # 380+ dependency-free unit & integration tests (ALWAYS run after edits)
-│   └── extract-changelog.js # Extracts release notes from CHANGELOG.md for GitHub Releases
+│   ├── self-check.js        # 400+ dependency-free unit & integration tests (ALWAYS run after edits)
+│   ├── build-plugins.js     # Generates single-surface Antigravity 2.0 App & CLI plugin bundles under dist/plugins/
+│   └── extract-changelog.js # Extracts release title & notes from CHANGELOG.md for GitHub Releases
 ├── REFERENCE.md          # Technical specifications: protobuf wire schemas, SQLite tables, step types
 ├── UI UX.md              # UI/UX design specifications, collapse states, and visual badges
 ├── CHANGELOG.md          # User-facing release notes
@@ -131,8 +147,9 @@ Before editing specific components, consult their dedicated documentation:
 Always verify changes with the self-check suite before concluding any task:
 
 ```powershell
-node scripts/self-check.js   # Verifies protobuf math, parity, cache, IPC decimation, and CLI roots
-npm run build:css            # ONLY needed if adding new Tailwind classes to dashboardHtml.js
+node scripts/self-check.js   # Verifies protobuf math, parity, cache, IPC decimation, UI & Sidecar contracts
+npm run build:css            # Rebuild media/dashboard.css after changing classes in dashboardHtml.js or ui/*.js
+node scripts/build-plugins.js # Build single-surface dist/plugins/antigravity-telemetry-{app,cli} bundles
 npm run package              # Verifies standalone .vsix packaging via @vscode/vsce
 ```
 

@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>Real-time LLM telemetry monitor, visual observability dashboard, and storage hygiene for Google Antigravity.</strong><br>
-  Built for <strong>VS Code</strong>, <strong>VSCodium</strong>, <strong>Cursor</strong>, <strong>Windsurf</strong>, and the standalone <strong>Antigravity IDE</strong>.
+  Built for <strong>VS Code</strong>, <strong>Antigravity 2.0</strong>, <strong>Antigravity IDE</strong>, <strong>Cursor</strong>, <strong>Windsurf</strong>, and <strong>VSCodium</strong>.
 </p>
 
 <p align="center">
@@ -41,10 +41,10 @@
 | The Problem | How Antigravity Telemetry Solves It |
 | :--- | :--- |
 | **Context Window Blindness**<br>Antigravity doesn't natively show how close you are to the working ceiling until compaction triggers and abruptly cuts session history. | **Live Status Bar & Ceiling Calibration**<br>Calibrated to Antigravity's **256,000 token ceiling** with live fill %, proactive compaction warnings, and dual-layer interactive SVG timelines. |
-| **"Ghost Chats" & Disk Bloat**<br>Antigravity's built-in chat deletion often only removes the catalog record, leaving 20 MB–80 MB+ of SQLite DBs, transcripts, and media files orphaned on disk. | **Complete Zero-Residue Deletion**<br>Wipes all 7 storage layers completely with **Windows Recycle Bin protection by default** for safe, recoverable cleanup. |
+| **"Ghost Chats" & Disk Bloat**<br>Antigravity's built-in chat deletion often only removes the catalog record, leaving 20 MB–80 MB+ of SQLite DBs, transcripts, and media files orphaned on disk. | **Complete Zero-Residue Deletion**<br>Wipes all 7 storage layers completely with **system Trash / Recycle Bin protection by default** for safe, recoverable cleanup. |
 | **Black-Box Subagents**<br>Autonomous background workers (`browser`, `DeepInvestigator`) clutter chat lists with cryptic *"Untitled Conversation"* entries. | **Specialized Role Decoding & Hierarchy**<br>Decodes protobuf task records into genuine role titles (e.g. `Icon Designer`, `Research Assistant`) with nested drawers and parent-child cost rollups. |
 | **Multi-Environment Fragmentation**<br>Users work across standalone Antigravity IDE, VS Code extension, and terminal CLI environments with separate data stores. | **Unified Multi-Root Observability**<br>Automatically loads the active editor's data (`~/.gemini/antigravity` for IDE and Extension) and surfaces matching or active Antigravity CLI sessions (`antigravity-cli`), with merged all-source views. |
-| **Zero Overhead & Total Privacy**<br>Most observability tools query third-party APIs or consume model tokens. | **100% Offline & Free**<br>Pure local SQLite and protobuf wire decoding. Zero external npm dependencies, zero network requests, zero API tokens consumed. |
+| **Zero Overhead & Total Privacy**<br>Most observability tools query third-party APIs or consume model tokens. | **100% Local & Free**<br>Pure local SQLite, protobuf wire decoding, and loopback-only (`127.0.0.1`) Language Server RPCs. Zero external npm dependencies, zero telemetry network requests, zero API tokens consumed. |
 
 ---
 
@@ -52,50 +52,32 @@
 
 ### 1. 📊 Live Context & Token Intelligence
 
-- **Status Bar Item**: Real-time display showing active chat title, context tokens, fill %, and prompt cache hit rate:
+- **Status Bar Item**: Real-time display showing active chat title, context tokens, fill %, warm prompt cache rate, and active quota % (with detailed 5h + weekly quota and token breakdown on hover):
   ```text
-  [Chat Title] | 182k (71%) · 98.4% cache
+  [Chat Title] | 148k (29%) · 96.2% cache · Q:97%
   ```
-- **Compaction Ceiling Calibration**: Measured against Antigravity's true **256,000 token working ceiling** (so 182k displays 71% full, giving an honest indicator of working memory before compaction occurs).
-- **Proactive Compaction Notices**: Automatically detects context reduction events and alerts you:
-  ```text
-  [Chat Title] | Compacted (-71k) · 98.4%
-  ```
-- **Markdown Hover Card**: Hovering over the status bar item reveals a rich breakdown with a 12-segment ASCII window meter (`[████████░░░░]`), cache volume breakdown, and reasoning tokens.
+- **Compaction Ceiling Calibration**: Measured against Antigravity's model working ceiling (**256k** / **512k**), calibrated from protobuf runtime limits so context % accurately reflects headroom before auto-compaction.
+- **Markdown Hover Card**: Hovering over the status bar item reveals a compact breakdown with `Source [workspace]`, a flat 12-segment ASCII window meter (`[████████────]`), concise 5h & weekly quota resets, warm/last-turn cache metrics, and a 4-link footer (`Dashboard • Refresh • Menu • Sponsor`).
 
 ---
 
-### 2. 📈 Visual Observability Dashboard (Editor Tab)
+### 2. 📈 Visual Observability Dashboard & Antigravity 2.0 Sidecar
 
-Opens side-by-side with your code (`Ctrl + Shift + P` $\rightarrow$ `Antigravity: Open Full Visual Dashboard`) and updates in real-time:
+Opens side-by-side in VS Code (`Ctrl + Shift + P` $\rightarrow$ `Antigravity: Open Full Visual Dashboard`) or natively inside Antigravity 2.0's right auxiliary sidebar (`SIDECAR_UI_ENTRYPOINT_AUX_PANE`) and full-width left sidebar (`SIDECAR_UI_ENTRYPOINT_SIDEBAR`):
 
-- **Split-Window Optimized**: Pinned header and top KPI cards sit comfortably without scrolling even in narrow side-by-side editor splits.
-- **Top 4 KPIs**:
-  - **Context Window**: Current tokens, fill %, and remaining headroom.
-  - **Cache Read**: Total cached prompt tokens and cache hit percentage.
-  - **Uncached Input**: Fresh prompt additions per turn.
-  - **Model Output**: Total generated tokens and thinking ratio.
+- **Adaptive `@container pane` Layout**: Uses semantic host theme tokens (`--ag-*` mapped to VS Code & Antigravity 2.0) with automatic `MutationObserver` light/dark sync, compact sidebar stacking (`<= 420px`), and wide desktop grids (`>= 640px`).
+- **Unified Hero Card**:
+  - **Context Gauge**: Current fill %, working ceiling (`256k` / `512k`), remaining headroom, and Compaction ROI pill.
+  - **Cache Intelligence & TTL**: Session Lifetime vs. **Warm Cache %** vs. live **Last-Turn % (`↑`/`↓`/`⇄`)**, plus live **Claude 5-min TTL countdown**.
+  - **Cost Economics & Velocity**: **Est. Cost** & **Net Cache Saved** (`USD`/`INR`/`EUR`/`GBP`/`JPY`) alongside `effTps` throughput, median `p50 TTFT`, and live **Quota Pools** (`RetrieveUserQuotaSummary`).
 - **Dual-Layer SVG Context Timeline**:
-  - **Blue Curve**: Total context progression across every turn read from Antigravity's trajectory counter.
-  - **Emerald Area**: Cached prompt volume per turn, clamped cleanly to the context curve.
-  - **Red Guideline**: Visual ceiling line with marker dots on genuine compaction turns.
-  - **Intelligent Compaction Qualification**: Automatically filters out transient single-turn planner V-dips (intermediate steps where tool outputs are temporarily pruned before resuming full context), ensuring only authentic session compactions increment counters.
-  - **Interactive Crosshairs & Hover Tooltip**: Track precise turn numbers, context %, cached volume, fresh additions, and generation output.
-  - **Anti-Flicker Memoization**: Skips redundant SVG re-renders during background polling so chart tooltips never jump or dismiss while hovering.
-- **🩺 Context Health Diagnostics & Segmented Allocation**:
-  - **Hero Capacity & Headroom Bar**: Live token usage %, absolute consumed tokens, and remaining token headroom.
-  - **Dynamic Status Badge**: Automatic shift between `Healthy` (<60%), `Moderate Load` (60–85%), and `Compaction Alert` (>85%).
-  - **Segmented Allocation Bar**: Proportional color-coded visualization for Prompts, Replies, Codebase Files, Commands, Images, and Headroom.
-  - **Tool Execution Footprint**: High-density cards tracking Assistant Replies, Files Read in memory, Commands executed, and Images analyzed.
-- **📁 Files Touched Drawer with Real-Time Search**:
-  - Inspect all files read in memory and modified during the session.
-  - Instant client-side search input with color-coded file extension pills (`.js`, `.ts`, `.py`, `.json`, etc.).
-- **⚡ Turn Dynamics & Cache Intelligence**:
-  - **Effective Latency Multiplier**: Displays real-world prompt cache speedup (`~X.Xx faster`).
-  - **Net Trajectory Growth**: Tracks token expansion relative to session baseline (`+X.Xk tok net`).
-  - **⚡ Last Turn Activity**: Delta fresh tokens added, output, and compaction state.
-  - **🛡️ Cache Performance**: Total hits vs. calls, cold start misses, and compaction count.
-- **🔄 On-Demand Manual Refresh**: Click the header refresh button anytime for immediate synchronization with tactile press feedback and live status confirmation.
+  - Series visibility toggles (`Ctx` / `Cache` / `Out`), turn scrubber (`Since Compact` / `Last 25` / `Last 50` / `Last 100` / `Last 250` / `All Turns`), bottom-band scaled `Output`, vertical compaction & model-switch markers, and cache-break inspection in hover tooltips.
+- **Cache Forensics, Top 8 Context Hogs & Files Drawer**:
+  - **Cache Forensics & Model Lineages**: Survival streaks (`1-5`, `6-15`, `16+`), per-model breakdown, and clickable *"Why Did My Cache Break?"* entries that highlight the exact turn.
+  - **Top 8 Context Hogs**: Heaviest incoming fresh payloads linked directly to timeline turns.
+  - **Compact Files Touched (`Files (N) ▾`)**: Activity pills + searchable drawer with click-to-open (`openFile` / `toggleAuxPane`).
+- **Global Token Usage Graph (`Analytics` Tab) & `Batch Clean` (`Sessions` Tab)**:
+  - `Today` / `7D` / `30D` / `All Time` responsive stacked SVG chart (direct bar totals, Peak/hover readout bar, clickable daily breakdown cards, auto-switching to a `>90d` daily heatmap), Recent (`7d`) vs. Period cache comparison, day click drill-down, Top Models/Workspaces/Sessions rankings, and multi-select Trash / Recycle Bin batch cleanup (`Select Ghosts`).
 
 ---
 
@@ -126,7 +108,7 @@ Antigravity Telemetry provides true, verified cleanup:
   - `browser_recordings/<id>/`
   - `implicit/<id>.pb`
   - Catalog row in `conversation_summaries.db`
-- **Recycle Bin by Default**: Files are moved to the Windows Recycle Bin instead of being permanently shredded, making accidental deletions recoverable. Set `antigravity.deleteToRecycleBin: false` for permanent deletion.
+- **Trash / Recycle Bin by Default**: Files are moved to the system Trash / Recycle Bin (Windows Recycle Bin, macOS Trash, Linux Trash) instead of being permanently shredded, making accidental deletions recoverable. Set `antigravity.deleteToRecycleBin: false` for permanent deletion.
 - **Honest Post-Delete Verification**: Every file path is verified gone *after* deletion. If a file is locked by a running process, the catalog entry is preserved to avoid creating half-deleted ghost chats, and locked paths are surfaced in logs.
 - **In-Dashboard & QuickPick Deletion**: Delete chats with a detailed confirmation modal displaying the exact files and megabytes being freed.
 
@@ -223,7 +205,7 @@ Customize behavior in VS Code Settings (`Ctrl + ,` $\rightarrow$ search `Antigra
 | :--- | :--- | :--- |
 | `antigravity.dataSource` | `"auto"` | Data source: `"auto"` (active editor + matching/running CLI), `"ide"`, `"cli"`, or `"all"`. |
 | `antigravity.enableCache` | `true` | Enable persistent disk caching for instant startup (< 50ms). When disabled, telemetry is freshly re-scanned from SQLite. |
-| `antigravity.deleteToRecycleBin` | `true` | Move conversation files to the Windows Recycle Bin instead of deleting them permanently. |
+| `antigravity.deleteToRecycleBin` | `true` | Move conversation files to the system Trash / Recycle Bin (Windows Recycle Bin, macOS Trash, Linux Trash) instead of deleting them permanently. |
 | `antigravity.workspaceFilter` | `"current"` | Filter telemetry to the active workspace project (`"current"`) or show all (`"all"`). |
 | `antigravity.sqlitePath` | `""` | Custom path to `sqlite3` CLI executable. When empty, searches standard paths and PATH automatically. |
 
@@ -314,11 +296,29 @@ agyt uninstall && agy plugin uninstall antigravity-telemetry
 
 ## 📋 Compatibility & Prerequisites
 
-- **Supported Environments**: VS Code, VS Code Insiders, VSCodium, Cursor, Windsurf, Gitpod, and standalone Antigravity IDE.
+- **Supported Environments**: VS Code, VS Code Insiders, Antigravity 2.0 (Auxiliary Sidecar Plugin), Antigravity IDE, VSCodium, Cursor, Windsurf, and Gitpod.
 - **Operating Systems**: Windows, macOS, and Linux.
 - **Prerequisites**:
   - Google Antigravity installed (telemetry is auto-detected from `~/.gemini/antigravity` and/or `~/.gemini/antigravity-cli`).
-  - `sqlite3` CLI executable (pre-installed on macOS/Linux; auto-detected on Windows or configurable via `antigravity.sqlitePath`).
+  - Zero runtime setup on Node $\ge$ 22.5 (uses built-in `node:sqlite`), with automatic fallback to `sqlite3` CLI (`antigravity.sqlitePath`) or `transcript.jsonl`.
+
+---
+
+### Option 5: Antigravity 2.0 Sidecar Plugin (`antigravity-telemetry-app`)
+Generate clean single-surface plugin bundles and install the auxiliary sidebar plugin for Antigravity 2.0:
+```bash
+node scripts/build-plugins.js
+agy plugin validate "./dist/plugins/antigravity-telemetry-app" --strict
+agy plugin install "./dist/plugins/antigravity-telemetry-app"
+agy plugin enable antigravity-telemetry-app
+```
+Run `agyt --doctor` anytime to verify your SQLite tier, local Language Server connection, and plugin manifests.
+
+To check for or install plugin updates:
+```bash
+agyt update --check   # Check GitHub Releases without modifying files
+agyt update           # Verify SHA256SUMS.txt and update in place
+```
 
 ---
 
@@ -329,10 +329,10 @@ A zero-dependency test suite verifies protobuf decoding, math calculations, incr
 ```bash
 node scripts/self-check.js
 ```
-*Runs **384 assertions across 16 sections** without external test frameworks.*
+*Runs **433 assertions across 18 sections** without external test frameworks.*
 
 ### Rebuilding Dashboard Stylesheet
-`media/dashboard.css` is pre-compiled and committed to guarantee zero runtime dependencies. If you modify Tailwind classes in `dashboardHtml.js`, re-build it:
+`media/dashboard.css` is pre-compiled and committed to guarantee zero runtime dependencies. If you modify Tailwind classes in `dashboardHtml.js` or `ui/*.js`, re-build it:
 ```bash
 npm run build:css
 ```
