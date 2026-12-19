@@ -256,6 +256,19 @@ async function updateTelemetry(options = {}) {
           else if (choice === 'Show Logs') ensureLogChannel().show();
         });
       }
+    } else if (telemetryState.engineTier === 'jsonl-fallback') {
+      if (!sqliteWarningLogged) {
+        sqliteWarningLogged = true;
+        log('Running in limited transcript fallback mode (node:sqlite and sqlite3 CLI not found).');
+        vscode.window.showWarningMessage(
+          'Antigravity Telemetry is running in limited transcript fallback mode (node:sqlite and sqlite3 CLI not found). Some chats, titles, and deletion require SQLite.',
+          'Set Path',
+          'Show Logs'
+        ).then(choice => {
+          if (choice === 'Set Path') promptSetSqlitePath();
+          else if (choice === 'Show Logs') ensureLogChannel().show();
+        });
+      }
     } else {
       sqliteWarningLogged = false;
     }

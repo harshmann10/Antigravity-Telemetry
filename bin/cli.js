@@ -1237,7 +1237,7 @@ ${color.bold('AGY INTEGRATION (~/.gemini/antigravity-cli/settings.json):')}
     } catch (_) {}
     const checks = [
       { name: 'Node Runtime', ok: true, detail: process.version },
-      { name: 'SQLite Engine Tier', ok: engine.tier !== 'none', detail: engine.tier },
+      { name: 'SQLite Engine Tier', ok: engine.tier === 'node-sqlite' || engine.tier === 'sqlite3-cli', detail: engine.tier },
       { name: 'Language Server RPC', ok: Boolean(lsEndpoint && lsReachable), detail: lsEndpoint ? `${lsEndpoint.protocol}://${lsEndpoint.host}:${lsEndpoint.port} (${lsEndpoint.source}${lsReachable ? ', reachable' : ', unreachable/stale'})` : 'not running' },
       { name: 'plugin.json', ok: fs.existsSync(path.join(pluginRoot, 'plugin.json')), detail: 'manifest present' }
     ];

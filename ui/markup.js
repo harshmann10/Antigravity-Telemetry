@@ -411,7 +411,7 @@ function buildDashboardMarkup(ctx) {
         <div class="flex flex-wrap items-center justify-between gap-2 border-b border-color pb-2">
           <div>
             <h3 class="text-xs font-bold uppercase tracking-wider fg-color">Global Token Usage Graph</h3>
-            <p class="text-[10px] muted-color">Saved sessions on disk · Click a bar/day to filter Sessions</p>
+            <p class="text-[10px] muted-color">Saved sessions grouped by last active day · Click a bar/day to filter Sessions</p>
           </div>
           <div class="flex flex-wrap items-center gap-2">
             <select id="analyticsSourceSelect" class="px-1.5 py-0.5 text-[10px] inner-bg border border-color rounded fg-color">

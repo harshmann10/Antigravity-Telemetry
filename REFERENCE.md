@@ -207,7 +207,7 @@ CREATE TABLE `steps` (
 - `step_type = 17`: System control & status events.
 - `step_type = 23`: Context compaction / truncation boundaries.
 - `step_type = 101`: Internal asynchronous notification messages.
-- `steps.metadata` (`Tag 1`: `Timestamp` → `Tag 1` = `seconds`): Supplies lightweight per-turn `createdAt` timestamps for `dailyBuckets` without parsing full `step_payload` blobs.
+- `steps.metadata` (`Tag 1`: `Timestamp` → `Tag 1` = `seconds`): Supplies lightweight per-turn `createdAt` timestamps without parsing full `step_payload` blobs. *(Note: `v1.3.0` `dailyBuckets` currently groups sessions by conversation `mtimeMs` local date; per-turn `steps.metadata` / JSONL `created_at` attribution is scheduled for `v1.3.1`.)*
 
 ### Activity Extraction (`extractSessionActivity`):
 Extracts operational metrics displayed in the **Session Operations & Activity** card:

@@ -1169,7 +1169,7 @@
             const is5h = (k) => /5h|five|hourly/i.test(k);
             const isWk = (k) => /week|7d/i.test(k);
             const findE = (pred) => allEntries.find(([k]) => pred(k));
-            const pEntry = findE(k => k === pool + '-5h') || findE(k => matchesPool(k) && is5h(k)) || findE(is5h) || findE(k => k === pool + '-weekly') || findE(matchesPool) || allEntries[0];
+            const pEntry = findE(k => k === pool + '-5h') || findE(k => matchesPool(k) && is5h(k)) || findE(k => k === pool + '-weekly') || findE(matchesPool) || findE(is5h) || allEntries[0];
             qBucket = pEntry ? pEntry[1] : null;
             const pKey = pEntry ? pEntry[0] : '';
             const wEntry = findE(k => k === pool + '-weekly' && k !== pKey) || findE(k => matchesPool(k) && isWk(k) && k !== pKey) || findE(k => isWk(k) && k !== pKey);
@@ -1182,14 +1182,16 @@
         const updatedAt = currentQuota && typeof currentQuota.updated_at === 'number' ? currentQuota.updated_at : 0;
         const qPct = bucketPctOf(qBucket);
         const qReset = formatQuotaResetLabel(qBucket, updatedAt);
-        let label = '5h: ' + qPct + '%' + (qReset ? ' (' + qReset + ')' : '');
+        const pPrefix = (pKey && /week|7d/i.test(pKey)) ? 'Wk: ' : '5h: ';
+        let label = pPrefix + qPct + '%' + (qReset ? ' (' + qReset + ')' : '');
         if (wBucket) {
           const wPct = bucketPctOf(wBucket);
           const wReset = formatQuotaResetLabel(wBucket, updatedAt);
           label += ' · Wk: ' + wPct + '%' + (wReset ? ' (' + wReset + ')' : '');
         }
         const staleSuffix = currentQuota && currentQuota.stale ? ' · stale' : '';
-        quotaValEl.textContent = label + staleSuffix;
+        const nextText = label + staleSuffix;
+        if (quotaValEl.textContent !== nextText) quotaValEl.textContent = nextText;
         quotaBadgeEl.title = allEntries.map(([k, b]) => {
           const r = formatQuotaResetLabel(b, updatedAt);
           return k + ': ' + bucketPctOf(b) + '%' + (r ? ' (resets in ' + r + ')' : '');
@@ -2468,7 +2470,10 @@
       if (typeof setInterval === 'function') {
         setInterval(() => {
           const conv = CONVERSATIONS.find(c => c.id === selectedId);
-          if (conv && conv.stats) updateTtlIndicator(conv, conv.stats);
+          if (conv && conv.stats) {
+            updateTtlIndicator(conv, conv.stats);
+            updateQuotaBadge(conv, conv.stats);
+          }
         }, 1000);
       }
     }
