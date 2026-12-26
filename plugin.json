@@ -1,6 +1,6 @@
 {
   "name": "antigravity-telemetry",
-  "version": "1.3.1",
+  "version": "1.3.2",
   "description": "Live context window usage, prompt cache acceleration, quota timers, and token intelligence for Antigravity CLI (agy).",
   "logo": "media/icon.png",
   "author": {

@@ -21,6 +21,8 @@ function getDashboardHtml(conversations, activeId, options = {}) {
     currentWorkspaceName = '',
     currentWorkspacePaths = [],
     quota = null,
+    engineTier = null,
+    catalogAvailable = null,
     isSidecar = false,
     updateInfo = null
   } = options;
@@ -105,6 +107,8 @@ function getDashboardHtml(conversations, activeId, options = {}) {
     let currentWorkspaceName = ${safeJson(currentWorkspaceName || '')};
     let currentWorkspacePaths = ${safeJson(Array.isArray(currentWorkspacePaths) ? currentWorkspacePaths : [])};
     let currentQuota = ${safeJson(quota || null)};
+    let currentEngineTier = ${safeJson(engineTier || null)};
+    let currentCatalogAvailable = ${safeJson(catalogAvailable)};
     let currentUpdateInfo = ${safeJson(updateInfo || null)};
     const IS_SIDECAR = ${isSidecar ? 'true' : 'false'};
 

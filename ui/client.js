@@ -156,7 +156,78 @@
     let listDateFilter = '';
     let analyticsPeriod = '30d';
     let analyticsSource = 'all';
-    let analyticsIncludeSubs = false;
+    let analyticsIncludeSubs = true;
+    let cacheBreaksSort = 'recent';
+    let degradedDismissed = false;
+    function formatElapsedGap(sec) {
+      if (sec < 60) return sec + 's';
+      if (sec >= 3600) return (Math.round((sec / 3600) * 10) / 10) + 'h';
+      return Math.round(sec / 60) + 'm';
+    }
+    function formatBreakReason(m) {
+      const r = (m && m.reason) || 'Other';
+      if (r === 'TTL / Cache Expiry' && m && m.confidence === 'likely') return 'Likely TTL Expiry';
+      if (r === 'TTL / Cache Expiry' && m && m.confidence === 'unknown') return 'TTL / Expiry (est.)';
+      return r;
+    }
+    function saveUiPrefs() {
+      const prefs = { currency: currentCurrency, timelineRange, showSeriesCtx, showSeriesCache, showSeriesOut, listSortBy, cacheBreaksSort };
+      try {
+        if (!IS_SIDECAR && vscode && typeof vscode.setState === 'function') {
+          vscode.setState({ ...(vscode.getState ? (vscode.getState() || {}) : {}), uiPrefs: prefs });
+          return;
+        }
+      } catch {}
+      try {
+        if (typeof localStorage === 'undefined') return;
+        localStorage.setItem('agyt-ui-prefs', JSON.stringify(prefs));
+      } catch {}
+    }
+    function loadUiPrefs() {
+      let p = null;
+      try {
+        if (!IS_SIDECAR && vscode && typeof vscode.getState === 'function') {
+          const st = vscode.getState();
+          if (st && st.uiPrefs && typeof st.uiPrefs === 'object') p = st.uiPrefs;
+        }
+      } catch {}
+      if (!p) {
+        try {
+          if (typeof localStorage !== 'undefined') p = JSON.parse(localStorage.getItem('agyt-ui-prefs') || '{}');
+        } catch {}
+      }
+      if (!p || typeof p !== 'object') return;
+      if (typeof p.currency === 'string' && Object.prototype.hasOwnProperty.call(CURRENCY_RATES, p.currency)) currentCurrency = p.currency;
+      if (typeof p.timelineRange === 'string' && ['since_compact', '25', '50', '100', '250', 'all'].includes(p.timelineRange)) timelineRange = p.timelineRange;
+      if (typeof p.showSeriesCtx === 'boolean') showSeriesCtx = p.showSeriesCtx;
+      if (typeof p.showSeriesCache === 'boolean') showSeriesCache = p.showSeriesCache;
+      if (typeof p.showSeriesOut === 'boolean') showSeriesOut = p.showSeriesOut;
+      if (typeof p.listSortBy === 'string' && ['recent', 'disk', 'tokens', 'steps'].includes(p.listSortBy)) listSortBy = p.listSortBy;
+      if (typeof p.cacheBreaksSort === 'string' && ['recent', 'largest'].includes(p.cacheBreaksSort)) cacheBreaksSort = p.cacheBreaksSort;
+    }
+    function updateDegradedBanner() {
+      const el = document.getElementById('degradedBanner');
+      const txt = document.getElementById('degradedBannerText');
+      if (!el || !txt) return;
+      let msg = '';
+      try {
+        if (!degradedDismissed && typeof currentEngineTier !== 'undefined' && currentEngineTier === 'jsonl-fallback') {
+          msg = 'Limited transcript mode (node:sqlite / sqlite3 not found) — some chats, titles and deletion need SQLite.';
+        } else if (!degradedDismissed && typeof currentCatalogAvailable !== 'undefined' && currentCatalogAvailable === false) {
+          msg = 'Conversation catalog unreadable — titles and ghost detection are limited until it can be read.';
+        }
+      } catch {}
+      if (msg) {
+        txt.textContent = msg;
+        el.classList.remove('hidden');
+        el.classList.add('flex');
+        const btn = document.getElementById('degradedSetPathBtn');
+        if (btn && btn.style) btn.style.display = IS_SIDECAR ? 'none' : '';
+      } else {
+        el.classList.add('hidden');
+        el.classList.remove('flex');
+      }
+    }
     let highlightedTurn = null;
     let sidecarAutoFollow = Boolean(IS_SIDECAR);
     let filterDrawerOpen = false;
@@ -216,6 +287,28 @@
         const g = parseInt(hex[1].slice(2, 4), 16);
         const b = parseInt(hex[1].slice(4, 6), 16);
         return (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+      }
+      const shortHex = str.match(/^#([0-9a-f])([0-9a-f])([0-9a-f])$/i);
+      if (shortHex) {
+        const r = parseInt(shortHex[1] + shortHex[1], 16);
+        const g = parseInt(shortHex[2] + shortHex[2], 16);
+        const b = parseInt(shortHex[3] + shortHex[3], 16);
+        return (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+      }
+      const oklch = str.match(/^oklch\(\s*([\d.]+)%/i);
+      if (oklch) return Math.max(0, Math.min(1, Number(oklch[1]) / 100));
+      const hsl = str.match(/^hsla?\(\s*([\d.]+)(?:deg)?[\s,]+([\d.]+)%[\s,]+([\d.]+)%/i);
+      if (hsl) {
+        const h = ((Number(hsl[1]) % 360) + 360) % 360;
+        const s = Math.max(0, Math.min(1, Number(hsl[2]) / 100));
+        const l = Math.max(0, Math.min(1, Number(hsl[3]) / 100));
+        const c = (1 - Math.abs(2 * l - 1)) * s;
+        const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
+        const m = l - c / 2;
+        let r = 0, g = 0, b = 0;
+        if (h < 60) { r = c; g = x; } else if (h < 120) { r = x; g = c; } else if (h < 180) { g = c; b = x; }
+        else if (h < 240) { g = x; b = c; } else if (h < 300) { r = x; b = c; } else { r = c; b = x; }
+        return 0.299 * (r + m) + 0.587 * (g + m) + 0.114 * (b + m);
       }
       return null;
     }
@@ -350,6 +443,9 @@
     function syncSelectedConversation(id) {
       selectedId = id;
       highlightedTurn = null;
+      fileFilterQuery = '';
+      const ffi = document.getElementById('actFileFilterInput');
+      if (ffi) ffi.value = '';
       const conv = CONVERSATIONS.find(c => c.id === id);
       const lazy = needsLazyDetails(conv);
       if (loadingOverlayTimer && typeof clearTimeout === 'function') clearTimeout(loadingOverlayTimer);
@@ -559,10 +655,10 @@
       if (liveEl) {
         if (anyRunning) {
           liveEl.textContent = 'LIVE';
-          liveEl.className = 'px-1.5 py-0.2 rounded text-[9px] font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 animate-pulse';
+          liveEl.className = 'px-1.5 py-0.5 rounded text-[9px] font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 animate-pulse';
         } else {
           liveEl.textContent = 'IDLE';
-          liveEl.className = 'px-1.5 py-0.2 rounded text-[9px] font-bold bg-zinc-500/20 muted-color border border-color';
+          liveEl.className = 'px-1.5 py-0.5 rounded text-[9px] font-bold bg-zinc-500/20 muted-color border border-color';
         }
       }
 
@@ -762,13 +858,13 @@
         titleLine.appendChild(tSpan);
         if (c.isOrphan) {
           const gBadge = document.createElement('span');
-          gBadge.className = 'px-1 py-0.2 rounded text-[9px] bg-red-500/20 text-red-400 border border-red-500/30 shrink-0';
+          gBadge.className = 'px-1 py-0.5 rounded text-[9px] bg-red-500/20 text-red-400 border border-red-500/30 shrink-0';
           gBadge.textContent = 'GHOST';
           titleLine.appendChild(gBadge);
         }
         if (isAct) {
           const aBadge = document.createElement('span');
-          aBadge.className = 'px-1 py-0.2 rounded text-[9px] bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 shrink-0';
+          aBadge.className = 'px-1 py-0.5 rounded text-[9px] bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 shrink-0';
           aBadge.textContent = 'ACTIVE';
           titleLine.appendChild(aBadge);
         }
@@ -968,7 +1064,7 @@
       if (!Array.isArray(timeline) || timeline.length === 0) return [];
       if (timelineRange === 'since_compact') {
         let lastCompactIdx = -1;
-        for (let i = timeline.length - 1; i >= 1; i--) {
+        for (let i = timeline.length - 1; i >= 0; i--) {
           if (timeline[i] && timeline[i].isCompacted) {
             lastCompactIdx = i;
             break;
@@ -1027,9 +1123,10 @@
 
       const renderItems = (items, emptyMsg) => {
         if (!items || items.length === 0) return '<div class="muted-color italic text-[10px]">' + emptyMsg + '</div>';
-        return items.slice(0, 120).map(fp =>
+        const rowsHtml = items.slice(0, 120).map(fp =>
           '<div tabindex="0" role="button" class="file-item-clickable px-1.5 py-0.5 rounded hover:bg-blue-500/15 truncate cursor-pointer" data-file-path="' + escapeHtml(fp) + '" title="' + escapeHtml(fp) + '">' + escapeHtml(fp) + '</div>'
         ).join('');
+        return rowsHtml + (items.length > 120 ? '<div class="muted-color italic text-[10px] px-1.5 py-0.5">Showing 120 of ' + items.length + ' — refine filter</div>' : '');
       };
       const rEl = document.getElementById('actDrawerReadList');
       const mEl = document.getElementById('actDrawerModList');
@@ -1073,7 +1170,7 @@
         const rightDiv = document.createElement('div');
         rightDiv.className = 'flex items-center gap-1.5 shrink-0';
         const headroomSpan = document.createElement('span');
-        headroomSpan.className = 'subHeadroomBadge px-1.5 py-0.2 rounded text-[9px] inner-bg border border-color text-cyan-300 font-mono';
+        headroomSpan.className = 'subHeadroomBadge px-1.5 py-0.5 rounded text-[9px] inner-bg border border-color text-cyan-300 font-mono';
         headroomSpan.textContent = formatTok(used) + ' / ' + formatTok(ceil) + ' (' + pct + '%)';
         rightDiv.appendChild(headroomSpan);
 
@@ -1085,7 +1182,7 @@
           renderDetailSubagentTree(kids, nestedDiv, depth + 1, childrenMap);
 
           const pill = document.createElement('button');
-          pill.className = 'detail-sub-toggle-pill px-1.5 py-0.2 rounded text-[9px] inner-bg border border-color text-purple-300 font-mono cursor-pointer';
+          pill.className = 'detail-sub-toggle-pill px-1.5 py-0.5 rounded text-[9px] inner-bg border border-color text-purple-300 font-mono cursor-pointer';
           pill.textContent = (isCollapsed ? '▸ ' : '▾ ') + kids.length + ' sub';
           pill.onclick = (e) => {
             if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
@@ -1136,6 +1233,23 @@
       return b.remaining_fraction != null
         ? Math.round(Number(b.remaining_fraction) * 100)
         : Math.round(Number(b.remaining_percentage));
+    }
+
+    function quotaResetSecsLeft(qBucket, updatedAt) {
+      if (!qBucket) return 0;
+      const resetVal = qBucket.reset_time || qBucket.reset_in_seconds || qBucket.reset_seconds;
+      if (typeof resetVal === 'string' && resetVal.indexOf('1970-01-01T00:00:00') === 0) return 0;
+      const elapsedSecs = updatedAt > 0 ? Math.max(0, Math.floor((Date.now() - updatedAt) / 1000)) : 0;
+      if (typeof resetVal === 'number') {
+        if (resetVal > 1000000000000) return Math.floor((resetVal - Date.now()) / 1000);
+        if (resetVal > 1000000000) return Math.floor(resetVal - Date.now() / 1000);
+        return Math.floor(resetVal) - elapsedSecs;
+      }
+      if (typeof resetVal === 'string') {
+        const parsed = Date.parse(resetVal);
+        if (!isNaN(parsed)) return Math.floor((parsed - Date.now()) / 1000);
+      }
+      return 0;
     }
 
     function updateQuotaBadge(conv, s) {
@@ -1193,7 +1307,30 @@
         const staleSuffix = currentQuota && currentQuota.stale ? ' · stale' : '';
         const nextText = label + staleSuffix;
         if (quotaValEl.textContent !== nextText) quotaValEl.textContent = nextText;
-        quotaBadgeEl.title = allEntries.map(([k, b]) => {
+        const ageMin = updatedAt > 0 ? Math.round((Date.now() - updatedAt) / 60000) : null;
+        const isLiveLs = Boolean(currentQuota && currentQuota.source === 'ls-rpc' && !currentQuota.stale);
+        const provLine = isLiveLs
+          ? ('Live LS' + (ageMin !== null && ageMin >= 1 ? ' · ' + ageMin + 'm ago' : ' · just now'))
+          : ('Cached' + (ageMin !== null ? ' ' + ageMin + 'm ago' : '') + (currentQuota && currentQuota.stale ? ' · stale' : '') + (currentQuota && currentQuota.source ? ' · ' + currentQuota.source : ''));
+        let paceLine = '';
+        const remSecs = quotaResetSecsLeft(qBucket, updatedAt);
+        const windowSecs = (pKey && /week|7d/i.test(pKey)) ? 604800 : 18000;
+        if (remSecs > 0 && remSecs < windowSecs) {
+          const elapsedPct = Math.round((1 - remSecs / windowSecs) * 100);
+          const usedPct = 100 - qPct;
+          if (usedPct > 0 && elapsedPct > 0) {
+            if (usedPct > elapsedPct + 5) {
+              const depleteSecs = Math.round((windowSecs - remSecs) * (qPct / Math.max(1, usedPct)));
+              const dh = Math.floor(depleteSecs / 3600);
+              const dm = Math.floor((depleteSecs % 3600) / 60);
+              paceLine = '\nPace: Fast burn · depletes in ~' + (dh > 0 ? dh + 'h ' : '') + dm + 'm (' + usedPct + '% used, ' + elapsedPct + '% elapsed)';
+            } else {
+              const proj = Math.min(999, Math.round(usedPct * (windowSecs / Math.max(1, windowSecs - remSecs))));
+              paceLine = '\nPace: On pace · projected ~' + proj + '% used by reset';
+            }
+          }
+        }
+        quotaBadgeEl.title = provLine + paceLine + '\n' + allEntries.map(([k, b]) => {
           const r = formatQuotaResetLabel(b, updatedAt);
           return k + ': ' + bucketPctOf(b) + '%' + (r ? ' (resets in ' + r + ')' : '');
         }).join('\n');
@@ -1216,11 +1353,17 @@
       );
       const warmWindowSec = (activeLineage && activeLineage.ttlSec > 0) ? activeLineage.ttlSec : (isAnthropic ? 300 : 1800);
       const recentPct = (s && s.warmCacheRate != null) ? s.warmCacheRate : ((s && s.cacheVolumeRate) || '0.0');
-      const elapsedSec = (conv && conv.mtimeMs) ? Math.max(0, Math.floor((Date.now() - conv.mtimeMs) / 1000)) : Infinity;
+      const lastTurnTs = (s && s.lastTurn && typeof s.lastTurn.tsMs === 'number' && s.lastTurn.tsMs > 0) ? s.lastTurn.tsMs : null;
+      const lastRefMs = lastTurnTs !== null ? lastTurnTs : (conv && conv.mtimeMs ? conv.mtimeMs : 0);
+      const elapsedSec = lastRefMs > 0 ? Math.max(0, Math.floor((Date.now() - lastRefMs) / 1000)) : Infinity;
       const isLiveWarm = elapsedSec <= warmWindowSec;
 
+      const isFirstTurn = Boolean(s && (s.calls || 0) <= 1);
       if (warmEl) {
-        if (isLiveWarm) {
+        if (isFirstTurn) {
+          warmEl.textContent = '— · Warming';
+          warmEl.className = 'text-sm font-bold muted-color';
+        } else if (isLiveWarm) {
           warmEl.textContent = recentPct + '%';
           warmEl.className = elapsedSec <= 300
             ? 'text-sm font-bold text-emerald-400'
@@ -1232,7 +1375,7 @@
       }
       if (subLblEl) {
         const winN = (s && s.recentWindowTurns > 0) ? s.recentWindowTurns : 15;
-        subLblEl.textContent = isLiveWarm ? 'Lifetime:' : ('Rec ' + winN + 't: ' + recentPct + '% · Life:');
+        subLblEl.textContent = (isFirstTurn || isLiveWarm) ? 'Lifetime:' : ('Rec ' + winN + 't: ' + recentPct + '% · Life:');
       }
       const subRowEl = document.getElementById('kpiWarmSubRow');
       if (subRowEl && subRowEl.textContent != null) {
@@ -1240,31 +1383,52 @@
       }
 
       if (!ttlEl) return;
-      if (!conv || !conv.mtimeMs) {
+      if (!lastRefMs) {
         ttlEl.classList.add('hidden');
         return;
       }
       ttlEl.classList.remove('hidden');
+      if ((s && (s.calls || 0) <= 1)) {
+        ttlEl.textContent = 'First reply';
+        ttlEl.className = 'font-mono muted-color';
+        return;
+      }
       if (isAnthropic) {
         const rem = Math.max(0, warmWindowSec - elapsedSec);
         if (rem > 0) {
           const m = Math.floor(rem / 60);
           const sec = rem % 60;
-          ttlEl.textContent = 'TTL ' + m + ':' + String(sec).padStart(2, '0');
+          ttlEl.textContent = 'Warm · ' + m + ':' + String(sec).padStart(2, '0') + ' left';
           ttlEl.className = 'font-mono text-emerald-400';
         } else {
-          ttlEl.textContent = 'COLD';
+          ttlEl.textContent = 'Cold · ' + Math.floor(elapsedSec / 60) + 'm ago';
           ttlEl.className = 'font-mono muted-color';
         }
       } else if (elapsedSec <= 300) {
-        ttlEl.textContent = 'HOT';
+        ttlEl.textContent = 'Warm';
         ttlEl.className = 'font-mono text-emerald-400';
       } else if (elapsedSec <= 1800) {
-        ttlEl.textContent = 'IDLE ' + Math.floor(elapsedSec / 60) + 'm';
+        ttlEl.textContent = 'Cooling · ' + Math.max(1, Math.floor((1800 - elapsedSec) / 60)) + 'm left';
         ttlEl.className = 'font-mono text-amber-400';
       } else {
-        ttlEl.textContent = 'COLD';
+        ttlEl.textContent = 'Cold · ' + Math.floor(elapsedSec / 60) + 'm ago';
         ttlEl.className = 'font-mono muted-color';
+      }
+    }
+
+    function syncBreaksListHeight() {
+      const linEl = document.getElementById('modelLineagesList');
+      const forEl = document.getElementById('cacheForensicsList');
+      if (!forEl || !forEl.style) return;
+      const paneEl = (typeof forEl.closest === 'function') ? forEl.closest('.pane-container') : null;
+      const paneW = (paneEl && typeof paneEl.clientWidth === 'number' && paneEl.clientWidth > 0)
+        ? paneEl.clientWidth
+        : ((typeof window !== 'undefined' && window.innerWidth) || 0);
+      const mH = (linEl && typeof linEl.offsetHeight === 'number') ? linEl.offsetHeight : 0;
+      if (paneW >= 640 && mH > 0) {
+        forEl.style.maxHeight = Math.max(180, mH) + 'px';
+      } else {
+        forEl.style.maxHeight = '';
       }
     }
 
@@ -1277,10 +1441,45 @@
         setTxt('chatDiskVal', '0.0 MB');
         setTxt('grandTotalText', '0');
         setTxt('contextHealthPct', '0.0%');
+        setTxt('contextHealthCeiling', '--');
         setTxt('contextHealthUsed', '0');
+        setTxt('contextHealthFree', '--');
         setTxt('kpiWarmCache', '0%');
-        const chartSvg = document.getElementById('timelineSvg');
-        if (chartSvg) chartSvg.innerHTML = '';
+        setTxt('kpiLifetimeCache', '0%');
+        setTxt('kpiCacheHits', '0/0 hits');
+        setTxt('kpiLastTurnTrend', 'Last: --');
+        setTxt('kpiEstCost', formatMoney(0));
+        setTxt('kpiCacheSaved', 'Saved ' + formatMoney(0));
+        setTxt('kpiNetGrowth', 'Peak context: 0');
+        setTxt('kpiSpeed', '--');
+        setTxt('kpiTtft', '0 turns');
+        setTxt('kpiLastTurnDelta', 'Turn #--');
+        const barReset = document.getElementById('contextHealthBar');
+        if (barReset && barReset.style) barReset.style.width = '0%';
+        const stReset = document.getElementById('contextHealthStatusBadge');
+        if (stReset) stReset.textContent = '--';
+        const hideOnly = (id) => { const el = document.getElementById(id); if (el) el.classList.add('hidden'); };
+        const clearEl = (id) => { const el = document.getElementById(id); if (el) { el.textContent = ''; el.innerHTML = ''; } };
+        const hideReset = (id) => { hideOnly(id); clearEl(id); };
+        hideReset('heroCacheMissPill');
+        hideReset('kpiCacheTtl');
+        hideReset('cacheBreaksSummary');
+        hideReset('cacheBreakReasons');
+        hideReset('cacheChangeNote');
+        hideOnly('quotaBadge');
+        setTxt('quotaBadgeVal', '');
+        hideOnly('subagentsCard');
+        clearEl('subagentsList');
+        setTxt('subagentsCountBadge', '0');
+        hideOnly('contextBreakdownAccordion');
+        clearEl('contextBreakdownList');
+        setTxt('contextBreakdownTotal', '');
+        hideOnly('cacheSurvivalDetails');
+        clearEl('cacheSurvivalChart');
+        setTxt('cacheSurvivalMeta', '');
+        clearEl('modelLineagesList');
+        clearEl('cacheForensicsList');
+        clearEl('timelineSvg');
         return;
       }
       const s = conv.stats;
@@ -1290,7 +1489,9 @@
       setTxt('grandTotalText', formatTok(s.grandTotal || 0));
 
       const modDate = conv.lastModified ? new Date(conv.lastModified).toLocaleString() : new Date(conv.mtimeMs || Date.now()).toLocaleString();
-      setTxt('chatMeta', 'ID: ' + conv.id.slice(0, 8) + '... · Calls: ' + (s.calls || 0) + ' · ' + modDate);
+      setTxt('chatMeta', 'Calls: ' + (s.calls || 0) + ' · ' + modDate);
+      const metaEl = document.getElementById('chatMeta');
+      if (metaEl) metaEl.title = 'Conversation ID: ' + conv.id;
 
       const srcEl = document.getElementById('sourceBadgeDetail');
       if (srcEl) {
@@ -1357,13 +1558,13 @@
       if (barEl) barEl.style.width = pct.toFixed(1) + '%';
       if (pct >= 85) {
         if (barEl) barEl.className = 'h-full bg-red-500 transition-all duration-300';
-        if (statusBadgeEl) { statusBadgeEl.textContent = 'CRITICAL'; statusBadgeEl.className = 'px-1.5 py-0.2 rounded text-[9px] font-bold uppercase bg-red-500/20 text-red-400 border border-red-500/30'; }
+        if (statusBadgeEl) { statusBadgeEl.textContent = 'Nearly full'; statusBadgeEl.className = 'px-1.5 py-0.5 rounded text-[9px] font-bold uppercase bg-red-500/20 text-red-400 border border-red-500/30'; }
       } else if (pct >= 65) {
         if (barEl) barEl.className = 'h-full bg-amber-500 transition-all duration-300';
-        if (statusBadgeEl) { statusBadgeEl.textContent = 'HIGH'; statusBadgeEl.className = 'px-1.5 py-0.2 rounded text-[9px] font-bold uppercase bg-amber-500/20 text-amber-300 border border-amber-500/30'; }
+        if (statusBadgeEl) { statusBadgeEl.textContent = 'Getting close'; statusBadgeEl.className = 'px-1.5 py-0.5 rounded text-[9px] font-bold uppercase bg-amber-500/20 text-amber-300 border border-amber-500/30'; }
       } else {
         if (barEl) barEl.className = 'h-full bg-emerald-500 transition-all duration-300';
-        if (statusBadgeEl) { statusBadgeEl.textContent = 'HEALTHY'; statusBadgeEl.className = 'px-1.5 py-0.2 rounded text-[9px] font-bold uppercase bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'; }
+        if (statusBadgeEl) { statusBadgeEl.textContent = pct >= 50 ? 'Past halfway' : 'Plenty of room'; statusBadgeEl.className = 'px-1.5 py-0.5 rounded text-[9px] font-bold uppercase bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'; }
       }
 
       const roiEl = document.getElementById('heroCompactionRoi');
@@ -1375,13 +1576,50 @@
           roiEl.classList.add('hidden');
         }
       }
-      const driftEl = document.getElementById('gitDriftBadge');
-      if (driftEl) {
-        if (conv.gitCommitsBehind > 0) {
-          driftEl.textContent = conv.gitCommitsBehind + ' commit' + (conv.gitCommitsBehind === 1 ? '' : 's') + ' behind HEAD';
-          driftEl.classList.remove('hidden');
+
+      // Single conditional "why did the last turn change" note (driven by backend miss data)
+      const changeNoteEl = document.getElementById('cacheChangeNote');
+      if (changeNoteEl) {
+        const tlNow = Array.isArray(s.contextTimeline) ? s.contextTimeline : [];
+        const lastPt = tlNow.length ? tlNow[tlNow.length - 1] : null;
+        const prevPt = tlNow.length > 1 ? tlNow[tlNow.length - 2] : null;
+        const lastMiss = (lastPt && Array.isArray(s.cacheMissForensics))
+          ? s.cacheMissForensics.find(m => m && m.turn === lastPt.turn)
+          : null;
+        let noteText = '';
+        if (lastPt && prevPt) {
+          if (lastPt.isCompacted) {
+            noteText = 'Compacted last turn: context dropped ' + formatTok(lastPt.compactedAmount || 0) + ' — the summary replaces earlier turns and cache rebuilds next reply.';
+          } else if (lastMiss) {
+            const gapTxt = lastMiss.idleGapSec != null ? (' after ' + formatElapsedGap(lastMiss.idleGapSec) + ' idle') : '';
+            if (lastMiss.reason === 'Model Switch') {
+              noteText = 'Model switched ' + (prevPt.modelName || '') + ' → ' + (lastPt.modelName || '') + ' — prompt cache reset for this reply.';
+            } else if (lastMiss.reason === 'TTL / Cache Expiry') {
+              const ttlLead = lastMiss.confidence === 'likely'
+                ? ('Likely cache expiry' + gapTxt)
+                : (lastMiss.confidence === 'unknown' ? 'Possible cache reset (no timestamps)' : ('Cache expired' + gapTxt));
+              noteText = ttlLead + ' — this turn re-read ' + formatTok(lastMiss.wastedTokens || 0) + ' fresh tokens.';
+            } else if (lastMiss.reason === 'Partial Cache Drop') {
+              noteText = 'Partial cache drop' + gapTxt + ' — ' + formatTok(lastMiss.wastedTokens || 0) + ' fresh tokens re-prefilled.';
+            } else if (lastMiss.reason === 'Context / Tool Injection') {
+              noteText = 'Large fresh payload last turn (+' + formatTok(lastMiss.wastedTokens || 0) + ') — tool output or injection grew the context.';
+            } else if (lastMiss.reason === 'Still Cold') {
+              noteText = 'Cache stayed cold — ' + formatTok(lastMiss.wastedTokens || 0) + ' fresh tokens sent.';
+            } else {
+              noteText = 'Cache reset' + gapTxt + ' (' + lastMiss.reason + ') — ' + formatTok(lastMiss.wastedTokens || 0) + ' fresh tokens re-prefilled.';
+            }
+          } else if (lastPt.modelName && prevPt.modelName && lastPt.modelName !== prevPt.modelName) {
+            noteText = 'Model switched ' + prevPt.modelName + ' → ' + lastPt.modelName + ' — prompt cache stayed warm.';
+          } else if ((lastPt.input || 0) > (prevPt.input || 0) + 8000 && (lastPt.fresh || 0) > 20000) {
+            noteText = 'Large fresh payload last turn (+' + formatTok(lastPt.fresh || 0) + ') — tool output or injection grew the context.';
+          }
+        }
+        if (noteText) {
+          changeNoteEl.textContent = noteText;
+          changeNoteEl.classList.remove('hidden');
         } else {
-          driftEl.classList.add('hidden');
+          changeNoteEl.classList.add('hidden');
+          changeNoteEl.textContent = '';
         }
       }
 
@@ -1425,13 +1663,15 @@
       // 3-Cell Glance Grid
       setTxt('kpiLifetimeCache', (s.cacheVolumeRate || '0.0') + '%');
       setTxt('kpiCacheHits', (s.cacheHits || 0) + '/' + (s.calls || 0) + ' hits');
+      const hitsEl = document.getElementById('kpiCacheHits');
+      if (hitsEl) hitsEl.title = 'Turns with any cached tokens (>0); survival curve counts ≥50% reused as warm';
       const trendIcon = s.lastTurnTrend === 'up' ? '↑' : (s.lastTurnTrend === 'down' ? '↓' : (s.lastTurnTrend === 'compacted' ? '⟳' : (s.lastTurnTrend === 'switch' ? '⇄' : (s.lastTurnTrend === 'warming' ? '◐' : '–'))));
       setTxt('kpiLastTurnTrend', 'Last: ' + (s.lastTurnCachePct != null ? s.lastTurnCachePct + '% ' : '-- ') + trendIcon);
       updateTtlIndicator(conv, s);
 
       setTxt('kpiEstCost', formatMoney(s.estCost || 0));
       setTxt('kpiCacheSaved', 'Saved ' + formatMoney(s.netCacheSaved != null ? s.netCacheSaved : (s.readSavings || 0)));
-      setTxt('kpiNetGrowth', 'Peak: ' + formatTok(s.peakContext || 0) + ' · Compact: ' + (s.compactionsCount || 0));
+      setTxt('kpiNetGrowth', 'Peak context: ' + formatTok(s.peakContext || 0));
       const avgOut = Math.round((s.totalOutput || 0) / Math.max(1, s.calls || 1));
       setTxt('kpiSpeed', s.effTps != null ? (s.effTps + ' tok/s') : ('Avg ' + formatTok(avgOut) + '/turn'));
       setTxt('kpiTtft', s.p50TtftMs != null
@@ -1469,60 +1709,159 @@
         }
       }
 
-      // Cache Survival, Per-Model Lineages & Forensics
-      const sv = s.cacheSurvival || {};
-      const svCounts = [sv['1-5'] || 0, sv['6-15'] || 0, (sv['16-30'] || 0) + (sv['31+'] || 0)];
-      const svTot = svCounts.reduce((a, b) => a + b, 0);
-      setTxt('cacheSurvivalSummary', 'Streaks: 1-5(' + svCounts[0] + ') · 6-15(' + svCounts[1] + ') · 16+(' + svCounts[2] + ')');
-      const svBarEl = document.getElementById('cacheSurvivalBar');
-      if (svBarEl) {
-        if (svTot === 0) {
-          svBarEl.innerHTML = '<div class="w-full h-full bg-zinc-500/20"></div>';
-        } else {
-          svBarEl.innerHTML =
-            '<div style="width:' + ((svCounts[0] / svTot) * 100).toFixed(1) + '%" class="h-full bg-amber-400" title="Short streaks (1-5)"></div>' +
-            '<div style="width:' + ((svCounts[1] / svTot) * 100).toFixed(1) + '%" class="h-full bg-sky-400" title="Medium streaks (6-15)"></div>' +
-            '<div style="width:' + ((svCounts[2] / svTot) * 100).toFixed(1) + '%" class="h-full bg-emerald-400" title="Long streaks (16+)"></div>';
-        }
-      }
-
+      // Full-Width Cache Breaks & Models (cache ratio bars, waste by cause & cost impact)
       const linEl = document.getElementById('modelLineagesList');
       if (linEl) {
         const lins = Array.isArray(s.modelLineages) ? s.modelLineages : [];
-        linEl.innerHTML = lins.map(l => '<span class="px-1.5 py-0.5 rounded inner-bg border border-color font-mono">' + escapeHtml(l.modelName) + ' · ' + escapeHtml(String(l.warmCacheRate)) + '% · ' + formatMoney(l.estCost) + '</span>').join('');
+        linEl.innerHTML = lins.length === 0 ? '<div class="muted-color italic">No model data</div>' : lins.map(l => {
+          const inp = l.totalInput || 0;
+          const cac = Math.min(l.totalCached || 0, inp);
+          const out = l.totalOutput || 0;
+          const cachePctNum = inp > 0 ? Math.round((cac / inp) * 100) : 0;
+          return '<div class="px-2 py-1.5 rounded inner-bg border border-color space-y-1 font-mono">' +
+            '<div class="flex flex-wrap items-center justify-between gap-2">' +
+            '<span class="font-semibold fg-color truncate">' + escapeHtml(l.modelName) + '</span>' +
+            '<span class="flex items-center gap-2 muted-color shrink-0">' +
+            '<span>' + (l.calls || 0) + ' calls</span>' +
+            '<span class="text-emerald-400" title="Total cached input / total input (steady-state excl. cold starts &amp; switches: ' + escapeHtml(String(l.warmCacheRate)) + '%)">' + cachePctNum + '% cache</span>' +
+            '<span class="text-amber-400">' + formatMoney(l.estCost) + '</span>' +
+            '</span></div>' +
+            '<div class="h-1.5 w-full bg-cyan-500/20 rounded-full overflow-hidden" title="Cached ' + formatTok(cac) + ' / Input ' + formatTok(inp) + '">' +
+            '<div class="h-full bg-emerald-400" style="width:' + cachePctNum + '%"></div></div>' +
+            '<div class="flex items-center justify-between gap-2 text-[9px] muted-color">' +
+            '<span>In ' + formatTok(inp) + ' (' + formatTok(cac) + ' cached)</span>' +
+            '<span>Out ' + formatTok(out) + '</span></div>' +
+            '</div>';
+        }).join('');
       }
 
+      // Post-compaction status pill in Hero (exact session totals live in Cache Breaks header)
+      const postSummary = s.postCompactionMisses || null;
+      const heroMissEl = document.getElementById('heroCacheMissPill');
+      if (heroMissEl) {
+        if (postSummary && postSummary.count > 0) {
+          const isPost = Boolean(postSummary.sinceTurn);
+          heroMissEl.textContent = postSummary.count + (isPost ? ' post-compact miss' : ' cache miss') + (postSummary.count === 1 ? '' : 'es') + ' (' + formatTok(postSummary.wastedTokens || 0) + ')';
+          const parts = [isPost ? ('Since compaction (Turn #' + postSummary.sinceTurn + ')') : 'In this session'];
+          if (postSummary.topReason) parts.push('mostly ' + postSummary.topReason);
+          if (postSummary.wastedCost > 0.005) parts.push('+' + formatMoney(postSummary.wastedCost));
+          heroMissEl.title = parts.join(' · ');
+          heroMissEl.classList.remove('hidden');
+        } else {
+          heroMissEl.classList.add('hidden');
+        }
+      }
+
+      const breaksSumEl = document.getElementById('cacheBreaksSummary');
+      const reasonsEl = document.getElementById('cacheBreakReasons');
       const forEl = document.getElementById('cacheForensicsList');
-      if (forEl) {
-        const misses = Array.isArray(s.cacheMissForensics) ? s.cacheMissForensics : [];
-        if (misses.length === 0) {
-          forEl.innerHTML = '<div class="muted-color italic">No significant cache breaks detected</div>';
+      const misses = Array.isArray(s.cacheMissForensics) ? s.cacheMissForensics : [];
+      const totals = s.cacheMissTotals || null;
+      const totalWastedTok = totals ? (totals.wastedTokens || 0) : misses.reduce((acc, m) => acc + (m.wastedTokens || 0), 0);
+      const totalWastedCost = totals ? (totals.wastedCost || 0) : misses.reduce((acc, m) => acc + (m.wastedCost || 0), 0);
+      const totalBreakCount = totals ? (totals.count || 0) : misses.length;
+      if (breaksSumEl) {
+        if (totalBreakCount > 0) {
+          breaksSumEl.textContent = totalBreakCount + ' break' + (totalBreakCount === 1 ? '' : 's') +
+            ' · ' + formatTok(totalWastedTok) + ' wasted' +
+            (totalWastedCost > 0.005 ? (' · +' + formatMoney(totalWastedCost)) : '');
         } else {
-          forEl.innerHTML = misses.slice(0, 6).map(m =>
-            '<div data-jump-turn="' + m.turn + '" class="jump-turn-row flex items-center justify-between gap-2 py-0.5 px-1 rounded hover:bg-amber-500/10 cursor-pointer border-b border-color/40 last:border-0">' +
-            '<span class="truncate"><strong class="text-amber-400">Turn #' + m.turn + '</strong> · ' + escapeHtml(m.reason) + '</span>' +
-            '<span class="font-mono text-cyan-400 shrink-0">-' + formatTok(m.wastedTokens) + '</span></div>'
-          ).join('');
+          breaksSumEl.textContent = '';
         }
       }
-
-      // Top 8 Context Hogs
-      const hogsEl = document.getElementById('contextHogsList');
-      if (hogsEl) {
-        const hogs = Array.isArray(s.contextHogs) ? s.contextHogs : [];
-        if (hogs.length === 0) {
-          hogsEl.innerHTML = '<div class="muted-color italic">Open session to inspect payloads</div>';
+      if (reasonsEl) {
+        const byReasonMap = new Map();
+        if (totals && totals.byReason && typeof totals.byReason === 'object') {
+          for (const [reason, info] of Object.entries(totals.byReason)) byReasonMap.set(reason, { tokens: info.tokens || 0, count: info.count || 0 });
         } else {
-          const maxHog = Math.max(1, hogs[0].tokens || 1);
-          hogsEl.innerHTML = hogs.map(h => {
-            const wPct = Math.max(8, Math.round(((h.tokens || 0) / maxHog) * 100));
-            return '<div data-jump-turn="' + h.turn + '" class="jump-turn-row py-0.5 px-1 rounded hover:bg-purple-500/10 cursor-pointer space-y-0.5">' +
-              '<div class="flex items-center justify-between gap-2"><span class="truncate"><strong class="text-blue-400">Turn #' + h.turn + '</strong> · ' + escapeHtml(h.label) + '</span><span class="font-mono text-purple-400 shrink-0">+' + formatTok(h.tokens) + '</span></div>' +
-              '<div class="h-1 w-full bg-zinc-500/20 rounded-full overflow-hidden"><div class="h-full bg-purple-400/80" style="width:' + wPct + '%"></div></div>' +
-              '</div>';
+          for (const m of misses) {
+            const key = m.reason || 'Other';
+            const prev = byReasonMap.get(key) || { tokens: 0, count: 0 };
+            prev.tokens += m.wastedTokens || 0;
+            prev.count += 1;
+            byReasonMap.set(key, prev);
+          }
+        }
+        if (byReasonMap.size > 1 && totalWastedTok > 0) {
+          const sorted = Array.from(byReasonMap.entries()).sort((a, b) => b[1].tokens - a[1].tokens);
+          reasonsEl.classList.remove('hidden');
+          reasonsEl.innerHTML = sorted.map(([reason, info]) => {
+            const pct = Math.round((info.tokens / totalWastedTok) * 100);
+            const tip = info.count + ' break' + (info.count === 1 ? '' : 's') + ' · ' + formatTok(info.tokens) + ' tokens re-prefilled';
+            return '<span title="' + escapeHtml(tip) + '" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full inner-bg border border-color font-mono muted-color">' +
+              '<span>' + escapeHtml(reason) + '</span>' +
+              '<strong class="text-amber-400">' + pct + '%</strong></span>';
           }).join('');
+        } else {
+          reasonsEl.classList.add('hidden');
+          reasonsEl.innerHTML = '';
         }
       }
+      const survDetEl = document.getElementById('cacheSurvivalDetails');
+      const survMetaEl = document.getElementById('cacheSurvivalMeta');
+      const survEl = document.getElementById('cacheSurvivalChart');
+      if (survEl) {
+        const surv = s.cacheSurvivalCurve || null;
+        const activeBins = (surv && Array.isArray(surv.bins)) ? surv.bins.filter(b => b.total > 0) : [];
+        if (surv && surv.calls >= 5 && activeBins.length > 0) {
+          if (survDetEl) survDetEl.classList.remove('hidden');
+          if (survMetaEl) survMetaEl.textContent = surv.calls + ' gaps' + (surv.excluded ? ' · ' + surv.excluded + ' excluded' : '');
+          const liveGapSec = (typeof surv.lastTurnTsMs === 'number' && surv.lastTurnTsMs > 0)
+            ? Math.max(0, Math.round((Date.now() - surv.lastTurnTsMs) / 1000))
+            : surv.nowGapSec;
+          survEl.innerHTML = '<div class="text-[9px] muted-color pb-0.5">After pausing between replies, how often cache stayed warm (≥50% reused) — higher is better.</div>' +
+            activeBins.map(b => {
+              const pct = b.hitPct != null ? b.hitPct : 0;
+              const barCls = b.hitPct >= 50 ? 'bg-emerald-400' : 'bg-amber-400';
+              return '<div class="flex items-center gap-2 text-[9px] font-mono" title="After a ' + escapeHtml(b.label) + ' pause: ' + b.hits + ' of ' + b.total + ' replies reused ≥50% cache"><span class="w-10 muted-color shrink-0">' + escapeHtml(b.label) + '</span><div class="flex-1 h-1.5 bg-zinc-500/20 rounded-full overflow-hidden"><div class="h-full ' + barCls + '" style="width:' + pct + '%"></div></div><span class="muted-color shrink-0">' + b.hitPct + '% · ' + b.hits + '/' + b.total + ' warm</span></div>';
+            }).join('') +
+            (liveGapSec != null ? '<div id="cacheSurvivalNow" class="text-[9px] muted-color font-mono pt-0.5">Now: ' + formatElapsedGap(liveGapSec) + ' elapsed' + (surv.nowWarmPct != null ? ' · last turn ' + surv.nowWarmPct + '% cached' : '') + '</div>' : '');
+        } else {
+          if (survDetEl) { survDetEl.classList.add('hidden'); survDetEl.open = false; if (typeof survDetEl.removeAttribute === 'function') survDetEl.removeAttribute('open'); }
+          if (survMetaEl) survMetaEl.textContent = '';
+          survEl.innerHTML = '';
+        }
+      }
+      if (forEl) {
+        if (misses.length === 0) {
+          forEl.innerHTML = s.detailsStripped
+            ? '<div class="muted-color italic">Loading cache breaks…</div>'
+            : '<div class="muted-color italic">No significant cache breaks detected</div>';
+        } else {
+          const sortedMisses = cacheBreaksSort === 'recent'
+            ? misses.slice().sort((a, b) => (b.turn || 0) - (a.turn || 0))
+            : misses.slice().sort((a, b) => (b.wastedTokens || 0) - (a.wastedTokens || 0));
+          const shown = sortedMisses.slice(0, 12);
+          const maxWasted = Math.max(1, ...shown.map(m => m.wastedTokens || 0));
+          forEl.innerHTML = shown.map(m => {
+            const wPct = Math.max(8, Math.round(((m.wastedTokens || 0) / maxWasted) * 100));
+            const costTag = (m.wastedCost && m.wastedCost >= 0.005)
+              ? (' <span class="text-amber-400">+' + formatMoney(m.wastedCost) + '</span>')
+              : '';
+            const timeStr = m.tsMs ? new Date(m.tsMs).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
+            const gapStr = m.idleGapSec != null ? (formatElapsedGap(m.idleGapSec) + ' idle') : '';
+            const whenStr = (timeStr || gapStr) ? (' · ' + [timeStr, gapStr].filter(Boolean).join(' · ')) : '';
+            const reasonLabel = formatBreakReason(m);
+            const isTtlFamily = m.reason === 'TTL / Cache Expiry' || m.reason === 'Upstream / Unknown';
+            const tipParts = [];
+            if (isTtlFamily && m.confidence && m.confidence !== 'n/a') {
+              tipParts.push('Confidence: ' + m.confidence + (m.ttlSec > 0 ? (' (model TTL ~' + Math.round(m.ttlSec / 60) + 'm)') : ''));
+            }
+            if (m.hitRateDrop != null && m.hitRateDrop > 0) tipParts.push('Cache hit -' + m.hitRateDrop + '%');
+            if (isTtlFamily && !m.ttlSec) tipParts.push('Local heuristic, not an upstream SLA');
+            const rowTitle = tipParts.join(' · ');
+            return '<div data-jump-turn="' + m.turn + '" title="' + escapeHtml(rowTitle) + '" class="jump-turn-row py-1 px-1.5 rounded hover:bg-amber-500/10 cursor-pointer space-y-0.5 border-b border-color last:border-0">' +
+              '<div class="flex items-center justify-between gap-2">' +
+              '<span class="truncate"><strong class="text-amber-400">Turn #' + m.turn + '</strong> · ' + escapeHtml(reasonLabel) + escapeHtml(whenStr) + '</span>' +
+              '<span class="font-mono text-cyan-400 shrink-0">-' + formatTok(m.wastedTokens) + costTag + '</span></div>' +
+              '<div class="h-1 w-full bg-zinc-500/20 rounded-full overflow-hidden"><div class="h-full bg-amber-400/80" style="width:' + wPct + '%"></div></div>' +
+              '</div>';
+          }).join('') + (totalBreakCount > shown.length
+            ? '<div class="text-[9px] muted-color italic pt-1 text-right">Showing ' + shown.length + ' of ' + totalBreakCount + ' breaks</div>'
+            : '');
+        }
+      }
+      syncBreaksListHeight();
 
       // Activity & Files Drawer
       const act = s.activity || {};
@@ -1574,6 +1913,7 @@
       if (loadingOverlay) loadingOverlay.classList.add('hidden');
       if (emptyState) emptyState.classList.add('hidden');
       if (countEl) countEl.textContent = timeline.length + ' point' + (timeline.length === 1 ? '' : 's');
+      if (tooltip) tooltip.classList.add('hidden');
       const startLbl = document.getElementById('chartStartLabel');
       const endLbl = document.getElementById('chartEndLabel');
       if (startLbl) startLbl.textContent = 'Turn ' + (timeline[0].turn || 1);
@@ -1620,8 +1960,22 @@
       };
 
       svg.innerHTML = '';
+      const layerAreas = mk('g', { class: 'layer-areas' });
       const layerLines = mk('g', { class: 'layer-lines' });
       const layerPoints = mk('g', { class: 'layer-points' });
+
+      // Soft vertical gradients echoing the logo's layered blue/green area design
+      const defs = mk('defs', {});
+      const addGrad = (id, color, topOp, botOp) => {
+        const g = mk('linearGradient', { id, x1: '0', y1: '0', x2: '0', y2: '1' });
+        g.appendChild(mk('stop', { offset: '0%', 'stop-color': color, 'stop-opacity': String(topOp) }));
+        g.appendChild(mk('stop', { offset: '100%', 'stop-color': color, 'stop-opacity': String(botOp) }));
+        defs.appendChild(g);
+      };
+      addGrad('agGradCtx', '#38bdf8', 0.28, 0.01);
+      addGrad('agGradCache', '#10b981', 0.26, 0.01);
+      addGrad('agGradOut', '#a855f7', 0.20, 0.01);
+      svg.appendChild(defs);
 
       // Ceiling & percentage reference guides (50%, 75%, 100%)
       layerLines.appendChild(mk('line', { x1: padL, y1: padT, x2: w - padR, y2: padT, stroke: '#ef4444', 'stroke-opacity': '0.35', 'stroke-dasharray': '4,3', 'stroke-width': '1' }));
@@ -1646,13 +2000,41 @@
         }
       }
 
+      const baseY = (padT + plotH).toFixed(1);
+      const drawArea = (key, gradId) => {
+        if (coords.length < 2) return;
+        const firstX = coords[0].x.toFixed(1);
+        const lastX = coords[coords.length - 1].x.toFixed(1);
+        const ptsAttr = firstX + ',' + baseY + ' ' +
+          coords.map(c => c.x.toFixed(1) + ',' + c[key].toFixed(1)).join(' ') + ' ' +
+          lastX + ',' + baseY;
+        layerAreas.appendChild(mk('polygon', { fill: 'url(#' + gradId + ')', stroke: 'none', points: ptsAttr }));
+      };
       const drawPolyline = (key, color, width) => {
         const ptsAttr = coords.map(c => c.x.toFixed(1) + ',' + c[key].toFixed(1)).join(' ');
         layerLines.appendChild(mk('polyline', { fill: 'none', stroke: color, 'stroke-width': width, 'stroke-linejoin': 'round', 'stroke-linecap': 'round', points: ptsAttr }));
       };
-      if (showSeriesCtx) drawPolyline('yContext', '#38bdf8', '2');
-      if (showSeriesCache) drawPolyline('yCache', '#10b981', '1.6');
-      if (showSeriesOut) drawPolyline('yOutput', '#a855f7', '1.4');
+      const missByTurn = new Map(((s && s.cacheMissForensics) || []).map(m => [m.turn, m]));
+      if (showSeriesCtx) { drawArea('yContext', 'agGradCtx'); drawPolyline('yContext', '#38bdf8', '2'); }
+      if (showSeriesCache) {
+        drawArea('yCache', 'agGradCache');
+        drawPolyline('yCache', '#10b981', '1.6');
+        // Plot backend-detected breaks first, then visual dips outside the capped 28-row list
+        for (let i = 1; i < coords.length; i++) {
+          const c = coords[i];
+          const prevPt = coords[i - 1] ? coords[i - 1].pt : null;
+          const pCached = prevPt ? (prevPt.cached || 0) : 0;
+          const isBackendBreak = missByTurn.has(c.pt.turn);
+          const isZeroMiss = (c.pt.cached || 0) === 0 && (c.pt.fresh || 0) > 2000 && !c.pt.isCompacted;
+          const isVisualPartial = (c.pt.cached || 0) > 0 && pCached > 10000 && (c.pt.cached || 0) < (pCached - 10000) && (c.pt.fresh || 0) > 2000 && !c.pt.isCompacted;
+          if ((isBackendBreak && (c.pt.cached || 0) === 0) || isZeroMiss) {
+            layerPoints.appendChild(mk('circle', { cx: c.x.toFixed(1), cy: c.yCache.toFixed(1), r: '2.6', fill: '#f59e0b', 'fill-opacity': '0.9' }));
+          } else if ((isBackendBreak && !c.pt.isCompacted) || isVisualPartial) {
+            layerPoints.appendChild(mk('circle', { cx: c.x.toFixed(1), cy: c.yCache.toFixed(1), r: '2.6', fill: 'none', stroke: '#f59e0b', 'stroke-width': '1.4' }));
+          }
+        }
+      }
+      if (showSeriesOut) { drawArea('yOutput', 'agGradOut'); drawPolyline('yOutput', '#a855f7', '1.4'); }
 
       // Dual-layer point markers + highlight
       for (const c of coords) {
@@ -1674,7 +2056,6 @@
       trackerGroup.appendChild(dotCtx);
 
       const overlay = mk('rect', { x: 0, y: 0, width: w, height: h, fill: 'transparent', class: 'cursor-crosshair' });
-      const missByTurn = new Map(((s && s.cacheMissForensics) || []).map(m => [m.turn, m]));
 
       overlay.addEventListener('mousemove', (e) => {
         if (!tooltip || coords.length === 0) return;
@@ -1712,14 +2093,43 @@
         const ttOut = document.getElementById('ttOutput');
         if (ttOut) ttOut.textContent = formatTok(pt.output || 0) + ' (' + formatTok(pt.thinking || 0) + ' thk)';
 
+        const ttDecRow = document.getElementById('ttDecodeRow');
+        const ttDec = document.getElementById('ttDecode');
+        const respTok = Math.max(0, (pt.output || 0) - (pt.thinking || 0));
+        const decodeOk = typeof pt.streamMs === 'number' && pt.streamMs >= 500 && (respTok >= 150 || (pt.thinking || 0) === 0);
+        if (ttDecRow && ttDec) {
+          if (decodeOk) {
+            ttDec.textContent = Math.round((pt.output || 0) / (pt.streamMs / 1000)) + ((pt.thinking || 0) > 0 ? ' tok/s (incl. thk)' : ' tok/s');
+            ttDecRow.classList.remove('hidden');
+            ttDecRow.classList.add('flex');
+          } else {
+            ttDecRow.classList.add('hidden');
+            ttDecRow.classList.remove('flex');
+          }
+        }
+
         const ttFor = document.getElementById('ttForensics');
         const miss = missByTurn.get(pt.turn);
         if (ttFor) {
           if (miss) {
-            ttFor.textContent = 'Cache Break: ' + miss.reason + ' (-' + formatTok(miss.wastedTokens) + ')';
+            const missWhen = miss.tsMs ? (' · ' + new Date(miss.tsMs).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })) : '';
+            const missGap = miss.idleGapSec != null ? (' · ' + formatElapsedGap(miss.idleGapSec) + ' idle') : '';
+            ttFor.textContent = 'Cache Break: ' + formatBreakReason(miss) + ' (-' + formatTok(miss.wastedTokens) + ')' + missWhen + missGap;
             ttFor.classList.remove('hidden');
           } else {
-            ttFor.classList.add('hidden');
+            const nIdx = coords.indexOf(nearest);
+            const prevPt = nIdx > 0 ? coords[nIdx - 1].pt : null;
+            const pCached = prevPt ? (prevPt.cached || 0) : 0;
+            const isVisualDip = nIdx > 0 && !pt.isCompacted && (pt.fresh || 0) > 2000 && (
+              (pt.cached || 0) === 0 ||
+              ((pt.cached || 0) > 0 && pCached > 10000 && (pt.cached || 0) < (pCached - 10000))
+            );
+            if (isVisualDip) {
+              ttFor.textContent = 'Cache Break (outside top/recent list)';
+              ttFor.classList.remove('hidden');
+            } else {
+              ttFor.classList.add('hidden');
+            }
           }
         }
 
@@ -1738,6 +2148,7 @@
         if (tooltip) tooltip.classList.add('hidden');
       });
 
+      svg.appendChild(layerAreas);
       svg.appendChild(layerLines);
       svg.appendChild(layerPoints);
       svg.appendChild(trackerGroup);
@@ -1763,24 +2174,18 @@
       const todayKey = toLocalDateKey(Date.now());
       const cutoffDays = analyticsPeriod === 'today' ? 0 : (analyticsPeriod === '7d' ? 6 : (analyticsPeriod === '30d' ? 29 : 36500));
       const cutoffKey = toLocalDateKey(Date.now() - cutoffDays * 24 * 60 * 60 * 1000);
-      const sevenDaysKey = toLocalDateKey(Date.now() - 6 * 24 * 60 * 60 * 1000);
 
       const dayMap = new Map();
       const modelTotals = new Map();
       const wsTotals = new Map();
       const sessionTotals = [];
-      let totFresh = 0, totCached = 0, totOutput = 0, totCost = 0;
-      let recIn = 0, recCac = 0;
+      let totFresh = 0, totCached = 0, totOutput = 0, totCost = 0, totCalls = 0;
 
       for (const c of wsList) {
         if (!c.stats) continue;
         const db = c.stats.dailyBuckets || {};
         let convInPeriod = 0;
         for (const [day, b] of Object.entries(db)) {
-          if (day >= sevenDaysKey) {
-            recIn += (b.fresh || 0) + (b.cached || 0);
-            recCac += (b.cached || 0);
-          }
           if (analyticsPeriod === 'today' && day !== todayKey) continue;
           if (analyticsPeriod !== 'all' && day < cutoffKey) continue;
           const prev = dayMap.get(day) || { fresh: 0, cached: 0, output: 0, calls: 0 };
@@ -1792,6 +2197,7 @@
           totFresh += b.fresh || 0;
           totCached += b.cached || 0;
           totOutput += b.output || 0;
+          totCalls += b.calls || 0;
           convInPeriod += (b.fresh || 0) + (b.cached || 0) + (b.output || 0);
         }
         if (convInPeriod > 0 || analyticsPeriod === 'all') {
@@ -1809,12 +2215,11 @@
 
       const totAll = totFresh + totCached + totOutput;
       const periodCachePct = (totFresh + totCached) > 0 ? ((totCached / (totFresh + totCached)) * 100).toFixed(1) : '0.0';
-      const recentCachePct = recIn > 0 ? ((recCac / recIn) * 100).toFixed(1) : periodCachePct;
       sumEl.innerHTML =
-        '<div class="p-2 inner-bg border border-color rounded-lg"><div class="text-[9px] muted-color uppercase">Period Volume</div><div class="text-sm font-bold text-emerald-400">' + formatTok(totAll) + '</div></div>' +
-        '<div class="p-2 inner-bg border border-color rounded-lg"><div class="text-[9px] muted-color uppercase">Period vs 7d Cache</div><div class="text-sm font-bold text-sky-400">' + periodCachePct + '% <span class="text-[10px] text-emerald-400">(7d: ' + recentCachePct + '%)</span></div></div>' +
-        '<div class="p-2 inner-bg border border-color rounded-lg"><div class="text-[9px] muted-color uppercase">Fresh + Output</div><div class="text-sm font-bold text-cyan-400">' + formatTok(totFresh + totOutput) + '</div></div>' +
-        '<div class="p-2 inner-bg border border-color rounded-lg"><div class="text-[9px] muted-color uppercase">Est. Spend</div><div class="text-sm font-bold text-amber-400">' + formatMoney(totCost) + '</div></div>';
+        '<div class="p-2 inner-bg border border-color rounded-lg"><div class="text-[9px] muted-color uppercase">Total Tokens</div><div class="text-sm font-bold text-emerald-400">' + formatTok(totAll) + '</div></div>' +
+        '<div class="p-2 inner-bg border border-color rounded-lg"><div class="text-[9px] muted-color uppercase">Cache Hit %</div><div class="text-sm font-bold text-sky-400">' + periodCachePct + '%</div></div>' +
+        '<div class="p-2 inner-bg border border-color rounded-lg"><div class="text-[9px] muted-color uppercase">Turns / Sessions</div><div class="text-sm font-bold text-cyan-400">' + totCalls + ' <span class="text-[10px] font-normal muted-color">· ' + sessionTotals.length + ' chat' + (sessionTotals.length === 1 ? '' : 's') + '</span></div></div>' +
+        '<div class="p-2 inner-bg border border-color rounded-lg" title="Estimated API-equivalent value at list pricing (not billed separately on subscription plans)"><div class="text-[9px] muted-color uppercase">API Equiv. Cost</div><div class="text-sm font-bold text-amber-400">' + formatMoney(totCost) + '</div></div>';
 
       const startLblEl = document.getElementById('analyticsStartLabel');
       const endLblEl = document.getElementById('analyticsEndLabel');
@@ -1983,6 +2388,20 @@
           filterList();
           renderDetail();
           updateGlobalHeaders();
+        } else if (msg.type === 'deleteConfigUpdate') {
+          const toRecycle = Boolean(msg.deleteToRecycleBin);
+          const isWinQ = typeof navigator === 'undefined' || !/Mac|Linux|X11/i.test(navigator.platform || navigator.userAgent || '');
+          const trashN = isWinQ ? 'Recycle Bin' : 'Trash';
+          const setElTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+          setElTxt('delModalHeading', toRecycle ? 'Remove Conversation' : 'Permanently Delete Conversation');
+          setElTxt('delModalQuestion', toRecycle
+            ? ('The database, transcripts and artifacts are moved to the ' + trashN + ', so you can restore them if needed.')
+            : 'This permanently erases the database, transcripts and artifacts. It cannot be undone.');
+          setElTxt('delFilesNoteEl', toRecycle ? ('Storage to be moved to the ' + trashN + ':') : 'Storage to be permanently wiped:');
+          setElTxt('delModalConfirmBtn', toRecycle ? ('Move to ' + trashN) : 'Delete Permanently');
+          const szEl = document.getElementById('delSizeNoteEl');
+          const szVal = document.getElementById('delModalSize');
+          if (szEl && szVal) szEl.innerHTML = escapeHtml(toRecycle ? 'Storage to be moved:' : 'Storage to be reclaimed:') + ' <strong id="delModalSize" class="text-red-400 font-mono">' + escapeHtml(szVal.textContent || '0 MB') + '</strong>';
         } else if (msg.type === 'deleteResult') {
           const r = msg.result || msg;
           const failReason = msg.error || (r && Array.isArray(r.failures) && r.failures.length > 0 ? r.failures[0].reason : null);
@@ -2002,7 +2421,6 @@
           if (target && target.stats) {
             target.stats.contextTimeline = msg.timeline || [];
             if (msg.activity) target.stats.activity = msg.activity;
-            if (Array.isArray(msg.contextHogs)) target.stats.contextHogs = msg.contextHogs;
             if (Array.isArray(msg.cacheMissForensics)) target.stats.cacheMissForensics = msg.cacheMissForensics;
             if (Array.isArray(msg.contextBreakdown)) target.stats.contextBreakdown = msg.contextBreakdown;
             delete target.stats.detailsStripped;
@@ -2032,7 +2450,6 @@
         } else if (msg.type === 'telemetryUpdate') {
           const oldTimelines = new Map();
           const oldActivities = new Map();
-          const oldHogs = new Map();
           const oldForensics = new Map();
           const oldBreakdowns = new Map();
           const hydratedCalls = new Map();
@@ -2046,7 +2463,6 @@
             if (c.stats && c.stats.activity && ((c.stats.activity.filesRead && c.stats.activity.filesRead.length > 0) || (c.stats.activity.filesModified && c.stats.activity.filesModified.length > 0))) {
               oldActivities.set(c.id, c.stats.activity);
             }
-            if (c.stats && Array.isArray(c.stats.contextHogs) && c.stats.contextHogs.length > 0) oldHogs.set(c.id, c.stats.contextHogs);
             if (c.stats && Array.isArray(c.stats.cacheMissForensics) && c.stats.cacheMissForensics.length > 0) oldForensics.set(c.id, c.stats.cacheMissForensics);
             if (c.stats && Array.isArray(c.stats.contextBreakdown) && c.stats.contextBreakdown.length > 0) oldBreakdowns.set(c.id, c.stats.contextBreakdown);
           }
@@ -2071,9 +2487,6 @@
                 };
               }
             }
-            if (c.stats && (!c.stats.contextHogs || c.stats.contextHogs.length === 0) && oldHogs.has(c.id)) {
-              c.stats.contextHogs = oldHogs.get(c.id);
-            }
             if (c.stats && (!c.stats.cacheMissForensics || c.stats.cacheMissForensics.length === 0) && oldForensics.has(c.id)) {
               c.stats.cacheMissForensics = oldForensics.get(c.id);
             }
@@ -2089,6 +2502,9 @@
           if (msg.dataSource) { currentDataSource = msg.dataSource; syncSourceDropdown(); }
           if (currentDataSource === 'cli' && currentWorkspaceFilter === 'current') currentWorkspaceFilter = 'all';
           if (msg.quota !== undefined) currentQuota = msg.quota;
+          if (msg.engineTier !== undefined) currentEngineTier = msg.engineTier;
+          if (msg.catalogAvailable !== undefined) currentCatalogAvailable = msg.catalogAvailable;
+          updateDegradedBanner();
           if (msg.updateInfo !== undefined) {
             currentUpdateInfo = msg.updateInfo;
             renderUpdateUi(currentUpdateInfo);
@@ -2182,6 +2598,14 @@
           }
         },
         actionStatusCloseBtn: () => { const b = byId('actionStatusBanner'); if (b) b.classList.add('hidden'); },
+        degradedDismissBtn: () => { degradedDismissed = true; updateDegradedBanner(); },
+        degradedSetPathBtn: () => { try { vscode.postMessage({ command: 'setSqlitePath' }); } catch {} },
+        privacyShieldBtn: () => {
+          const on = (document.body && document.body.classList && typeof document.body.classList.toggle === 'function')
+            ? document.body.classList.toggle('privacy-shield') : false;
+          const b = byId('privacyShieldBtn');
+          if (b && typeof b.setAttribute === 'function') b.setAttribute('aria-pressed', on ? 'true' : 'false');
+        },
         listDateFilterPill: () => { listDateFilter = ''; filterList(); },
         batchToggleBtn: () => { batchMode = !batchMode; if (!batchMode) selectedBatchIds.clear(); updateBatchUi(); filterList(); },
         batchSelectOrphansBtn: () => {
@@ -2233,12 +2657,12 @@
         updateGlobalHeaders();
         renderDetail();
       });
-      onChange('currencySelect', e => { currentCurrency = e.target.value || 'USD'; renderDetail(); if (currentTab === 'analytics') renderAnalytics(); });
-      onChange('tlScrubber', e => { timelineRange = e.target.value || 'all'; renderDetail(); });
-      onChange('toggleSeriesCtx', e => { showSeriesCtx = Boolean(e.target.checked); renderDetail(); });
-      onChange('toggleSeriesCache', e => { showSeriesCache = Boolean(e.target.checked); renderDetail(); });
-      onChange('toggleSeriesOut', e => { showSeriesOut = Boolean(e.target.checked); renderDetail(); });
-      onChange('listSortSelect', e => { listSortBy = e.target.value || 'recent'; filterList(); });
+      onChange('currencySelect', e => { currentCurrency = e.target.value || 'USD'; saveUiPrefs(); renderDetail(); if (currentTab === 'analytics') renderAnalytics(); });
+      onChange('tlScrubber', e => { timelineRange = e.target.value || 'all'; saveUiPrefs(); renderDetail(); });
+      onChange('toggleSeriesCtx', e => { showSeriesCtx = Boolean(e.target.checked); saveUiPrefs(); renderDetail(); });
+      onChange('toggleSeriesCache', e => { showSeriesCache = Boolean(e.target.checked); saveUiPrefs(); renderDetail(); });
+      onChange('toggleSeriesOut', e => { showSeriesOut = Boolean(e.target.checked); saveUiPrefs(); renderDetail(); });
+      onChange('listSortSelect', e => { listSortBy = e.target.value || 'recent'; saveUiPrefs(); filterList(); });
       onChange('analyticsSourceSelect', e => { analyticsSource = e.target.value || 'all'; renderAnalytics(); });
       onChange('analyticsIncludeSubs', e => { analyticsIncludeSubs = Boolean(e.target.checked); renderAnalytics(); });
 
@@ -2286,7 +2710,24 @@
         }
       };
       if (byId('cacheForensicsList')) byId('cacheForensicsList').addEventListener('click', jumpHandler);
-      if (byId('contextHogsList')) byId('contextHogsList').addEventListener('click', jumpHandler);
+      const setBreaksSort = mode => {
+        cacheBreaksSort = mode;
+        const rBtn = byId('breaksSortRecentBtn');
+        const lBtn = byId('breaksSortLargestBtn');
+        const activeCls = 'px-1.5 py-0.5 rounded bg-blue-500/20 text-blue-400 border border-blue-500/30 font-medium cursor-pointer';
+        const idleCls = 'px-1.5 py-0.5 rounded muted-color hover:opacity-90 cursor-pointer';
+        if (rBtn) rBtn.className = mode === 'recent' ? activeCls : idleCls;
+        if (lBtn) lBtn.className = mode === 'largest' ? activeCls : idleCls;
+        if (rBtn && typeof rBtn.setAttribute === 'function') rBtn.setAttribute('aria-pressed', mode === 'recent' ? 'true' : 'false');
+        if (lBtn && typeof lBtn.setAttribute === 'function') lBtn.setAttribute('aria-pressed', mode === 'largest' ? 'true' : 'false');
+        saveUiPrefs();
+        renderDetail();
+      };
+      if (byId('breaksSortRecentBtn')) byId('breaksSortRecentBtn').addEventListener('click', () => setBreaksSort('recent'));
+      if (byId('breaksSortLargestBtn')) byId('breaksSortLargestBtn').addEventListener('click', () => setBreaksSort('largest'));
+      if (byId('forensicsAccordion') && typeof byId('forensicsAccordion').addEventListener === 'function') {
+        byId('forensicsAccordion').addEventListener('toggle', () => syncBreaksListHeight());
+      }
 
       const handleFileClick = e => {
         if (window.getSelection && window.getSelection().toString().trim().length > 0) return;
@@ -2341,7 +2782,7 @@
           if (!IS_SIDECAR) return;
           checkUpdateBtn.disabled = true;
           checkUpdateBtn.textContent = 'Checking...';
-          try { vscode.postMessage({ command: 'checkUpdate' }); } catch {}
+          try { vscode.postMessage({ command: 'checkUpdate' }); } catch { checkUpdateBtn.disabled = false; checkUpdateBtn.textContent = 'Check Updates'; }
         };
       }
 
@@ -2412,6 +2853,32 @@
     }
 
     wireDomEvents();
+    loadUiPrefs();
+    try {
+      const curSel = document.getElementById('currencySelect');
+      if (curSel) curSel.value = currentCurrency;
+      const tlSel = document.getElementById('tlScrubber');
+      if (tlSel) tlSel.value = timelineRange;
+      const tCtx = document.getElementById('toggleSeriesCtx');
+      if (tCtx) tCtx.checked = showSeriesCtx;
+      const tCac = document.getElementById('toggleSeriesCache');
+      if (tCac) tCac.checked = showSeriesCache;
+      const tOut = document.getElementById('toggleSeriesOut');
+      if (tOut) tOut.checked = showSeriesOut;
+      const sortSel = document.getElementById('listSortSelect');
+      if (sortSel) sortSel.value = listSortBy;
+      const rBtn0 = document.getElementById('breaksSortRecentBtn');
+      const lBtn0 = document.getElementById('breaksSortLargestBtn');
+      if (rBtn0 && typeof rBtn0.setAttribute === 'function') rBtn0.setAttribute('aria-pressed', cacheBreaksSort === 'recent' ? 'true' : 'false');
+      if (lBtn0 && typeof lBtn0.setAttribute === 'function') lBtn0.setAttribute('aria-pressed', cacheBreaksSort === 'largest' ? 'true' : 'false');
+      if (cacheBreaksSort === 'largest') {
+        const activeCls0 = 'px-1.5 py-0.5 rounded bg-blue-500/20 text-blue-400 border border-blue-500/30 font-medium cursor-pointer';
+        const idleCls0 = 'px-1.5 py-0.5 rounded muted-color hover:opacity-90 cursor-pointer';
+        if (rBtn0) rBtn0.className = idleCls0;
+        if (lBtn0) lBtn0.className = activeCls0;
+      }
+    } catch {}
+    updateDegradedBanner();
     syncSourceDropdown();
     if (currentDataSource === 'cli' && currentWorkspaceFilter === 'current') currentWorkspaceFilter = 'all';
     const isNarrowInit = (typeof window !== 'undefined' && window.innerWidth > 0)
@@ -2422,7 +2889,7 @@
     updateFilterDrawerUi();
     renderUpdateUi(typeof currentUpdateInfo !== 'undefined' ? currentUpdateInfo : null);
     if (isNarrowInit && typeof document !== 'undefined') {
-      for (const accId of ['forensicsAccordion', 'hogsAccordion', 'contextBreakdownAccordion']) {
+      for (const accId of ['forensicsAccordion', 'contextBreakdownAccordion']) {
         const acc = document.getElementById(accId);
         if (acc) {
           acc.open = false;
@@ -2456,6 +2923,7 @@
       let resizeFrame = null;
       window.onresize = () => {
         updateFilterDrawerUi();
+        syncBreaksListHeight();
         if (typeof requestAnimationFrame === 'function') {
           if (resizeFrame) cancelAnimationFrame(resizeFrame);
           resizeFrame = requestAnimationFrame(() => {
@@ -2474,6 +2942,13 @@
           if (conv && conv.stats) {
             updateTtlIndicator(conv, conv.stats);
             updateQuotaBadge(conv, conv.stats);
+            const nowEl = document.getElementById('cacheSurvivalNow');
+            const surv = conv.stats.cacheSurvivalCurve;
+            if (nowEl && surv && typeof surv.lastTurnTsMs === 'number' && surv.lastTurnTsMs > 0) {
+              const sec = Math.max(0, Math.round((Date.now() - surv.lastTurnTsMs) / 1000));
+              const nextNow = 'Now: ' + formatElapsedGap(sec) + ' elapsed' + (surv.nowWarmPct != null ? ' · last turn ' + surv.nowWarmPct + '% cached' : '');
+              if (nowEl.textContent !== nextNow) nowEl.textContent = nextNow;
+            }
           }
         }, 1000);
       }

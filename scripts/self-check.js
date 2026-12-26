@@ -81,6 +81,13 @@ function makeUnifiedDomMock() {
                 this.children.push(c);
                 return c;
             },
+            removeChild(c) {
+                this.children = this.children.filter(ch => ch !== c);
+                return c;
+            },
+            closest() { return null; },
+            focus() { },
+            scrollIntoView() { },
             classList: {
                 classes: classSet,
                 add(...cls) { cls.forEach(c => classSet.add(c)); },
@@ -132,6 +139,10 @@ function makeUnifiedDomMock() {
         return el;
     }
     return {
+        body: makeEl('body', 'body'),
+        documentElement: makeEl('html', 'html'),
+        hidden: false,
+        activeElement: null,
         getElementById(id) {
             if (!elements.has(id)) elements.set(id, makeEl(id, 'div'));
             return elements.get(id);
@@ -934,62 +945,7 @@ async function testDashboardStability() {
         return;
     }
 
-    function makeDomMock() {
-        const elements = new Map();
-        function makeEl(tag) {
-            return {
-                tag,
-                options: [],
-                children: [],
-                selectedIndex: 0,
-                get value() {
-                    return this.options && this.options[this.selectedIndex] ? this.options[this.selectedIndex].value : (this._val || '');
-                },
-                set value(v) {
-                    this._val = v;
-                    if (this.options) {
-                        const idx = this.options.findIndex(o => o.value === v);
-                        if (idx !== -1) this.selectedIndex = idx;
-                    }
-                },
-                appendChild(c) {
-                    this.children.push(c);
-                    if (this.options) this.options.push(c);
-                },
-                classList: {
-                    classes: new Set(),
-                    add(...cls) { cls.forEach(c => this.classes.add(c)); },
-                    remove(...cls) { cls.forEach(c => this.classes.delete(c)); },
-                    toggle(cls) { if (this.classes.has(cls)) this.classes.delete(cls); else this.classes.add(cls); }
-                },
-                style: {},
-                setAttribute() { },
-                addEventListener() { },
-                querySelector() { return makeEl('sub'); },
-                querySelectorAll() { return []; },
-                getBoundingClientRect() { return { width: 500, height: 200, left: 0, top: 0 }; },
-                textContent: '',
-                get innerHTML() { return this._html || ''; },
-                set innerHTML(val) {
-                    this._html = val;
-                    if (val === '') {
-                        this.children = [];
-                        this.options = [];
-                        this.selectedIndex = 0;
-                    }
-                }
-            };
-        }
-        return {
-            getElementById(id) {
-                if (!elements.has(id)) elements.set(id, makeEl(id));
-                return elements.get(id);
-            },
-            createElement(tag) { return makeEl(tag); },
-            createElementNS(ns, tag) { return makeEl(tag); },
-            elements
-        };
-    }
+    const makeDomMock = makeUnifiedDomMock;
 
     const doc = makeDomMock();
     let messageHandler = null;
@@ -1579,11 +1535,16 @@ async function testSessionOperationsAndActivity() {
         currentWorkspacePaths: []
     });
 
-    check('dashboard html contains hero contextHealthBar', html.includes('id="contextHealthBar"'));
     check('dashboard html removed legacy activityCard', !html.includes('id="activityCard"'));
-    check('dashboard html contains actToggleFilesBtn', html.includes('id="actToggleFilesBtn"'));
-    check('dashboard html contains actFilesDrawer', html.includes('id="actFilesDrawer"'));
-    check('dashboard html contains extVersionBadge', html.includes('id="extVersionBadge"'));
+    // Markup<->client ID invariant: every literal getElementById/byId target in ui/client.js
+    // must exist as an id in ui/markup.js (replaces dozens of per-id existence greps).
+    // 'cacheSurvivalNow' is created dynamically via innerHTML in the survival chart.
+    const markupIdsSet = new Set([...fs.readFileSync(path.join(__dirname, '..', 'ui', 'markup.js'), 'utf8').matchAll(/id="([^"]+)"/g)].map(m => m[1]));
+    const clientSrcIds = fs.readFileSync(path.join(__dirname, '..', 'ui', 'client.js'), 'utf8');
+    const dynamicIds = new Set(['cacheSurvivalNow']);
+    const missingMarkupIds = [...new Set([...clientSrcIds.matchAll(/(?:getElementById|byId)\(['"]([^'"]+)['"]\)/g)].map(m => m[1]))]
+        .filter(id => !markupIdsSet.has(id) && !dynamicIds.has(id));
+    check('every client-referenced element id exists in markup', missingMarkupIds.length === 0, missingMarkupIds.join(','));
     const pkgVersion = require('../package.json').version;
     check('dashboard html displays extension version', html.includes(`>v${pkgVersion}<`));
     const customVerHtml = getDashboardHtml([], '', { version: '9.9.9' });
@@ -1620,9 +1581,7 @@ async function testSessionOperationsAndActivity() {
     vm.runInContext('toggleActivityFiles()', ctx);
     check('actFilesDrawer is hidden after second toggle', drawerEl && drawerEl.classList.classes.has('hidden'));
 
-    // Test chart loading overlay & states
-    check('dashboard html contains chartLoadingOverlay', html.includes('id="chartLoadingOverlay"'));
-    check('dashboard html contains chartEmptyState', html.includes('id="chartEmptyState"'));
+    // Test chart loading overlay & states (ids covered by the markup invariant above)
 
     const overlayEl = doc.getElementById('chartLoadingOverlay');
     overlayEl.classList.add('hidden'); // matches initial HTML
@@ -1638,12 +1597,7 @@ async function testSessionOperationsAndActivity() {
     check('chartPointsCount displays point count', pointsCountEl && pointsCountEl.textContent.includes('1 point'));
 
     // Hero Context Gauge checks (replaces cut guessed 5-segment contextHealthMeter)
-    check('dashboard html contains contextHealthPct', html.includes('id="contextHealthPct"'));
-    check('dashboard html contains contextHealthBar', html.includes('id="contextHealthBar"'));
-    check('dashboard html contains contextHealthStatusBadge', html.includes('id="contextHealthStatusBadge"'));
     check('dashboard html removed legacy guessed segPrompts', !html.includes('id="segPrompts"'));
-    check('dashboard html contains actToggleFilesBtn', html.includes('id="actToggleFilesBtn"'));
-    check('dashboard html contains contextHogsList and cacheForensicsList', html.includes('id="contextHogsList"') && html.includes('id="cacheForensicsList"'));
 
     const healthPctEl = doc.getElementById('contextHealthPct');
     check('contextHealthPct populated in DOM', healthPctEl && healthPctEl.textContent.includes('%'));
@@ -1653,8 +1607,6 @@ async function testSessionOperationsAndActivity() {
     check('contextHealthFree populated in DOM', Boolean(healthFreeEl && healthFreeEl.textContent));
 
     // Unified Hero & Forensics Accordions (Cut legacy duplicate footprint/speedup gimmick cards)
-    check('dashboard html contains kpiWarmCache and kpiEstCost', html.includes('id="kpiWarmCache"') && html.includes('id="kpiEstCost"'));
-    check('dashboard html contains forensicsAccordion and hogsAccordion', html.includes('id="forensicsAccordion"') && html.includes('id="hogsAccordion"'));
     check('dashboard html removed legacy metaCacheSpeedupPill gimmick', !html.includes('id="metaCacheSpeedupPill"'));
 
     const warmEl = doc.getElementById('kpiWarmCache');
@@ -1663,27 +1615,20 @@ async function testSessionOperationsAndActivity() {
     check('kpiSpeed populated in DOM', Boolean(speedEl && (speedEl.textContent.includes('tok/s') || speedEl.textContent.includes('/turn'))));
 
     // Codebase Files Drawer filter test
-    check('dashboard html contains actFileFilterInput', html.includes('id="actFileFilterInput"'));
     vm.runInContext('renderDrawerFiles("nonexistent-test-path-xyz")', ctx);
     const readListEl = doc.getElementById('actDrawerReadList');
     check('renderDrawerFiles handles filtering correctly', Boolean(readListEl));
 
     // Dropdown optgroup separation & source badge tests
     check('dashboard html contains optgroup grouping', html.includes("appendGroup('Editor Sessions'") && html.includes("appendGroup('CLI Terminal Runs'"));
-    check('dashboard html contains source badge check', html.includes('id="sourceBadgeDetail"'));
 
     // High-impact UI/UX refinements checks
-    check('dashboard html contains sourceBadgeDetail in Overview card', html.includes('id="sourceBadgeDetail"'));
-    check('dashboard html contains sourceSelect in header controls', html.includes('id="sourceSelect"'));
     check('dashboard html switches workspace filter to all when CLI is selected',
         html.includes("currentDataSource === 'cli' && currentWorkspaceFilter === 'current'") && html.includes("currentWorkspaceFilter = 'all'"));
     check('dashboard html contains file-item-clickable role button and data-file-path', html.includes('class="file-item-clickable') && html.includes('role="button"') && html.includes('data-file-path="'));
-    check('dashboard html contains select-text on chatTitle, chatMeta, and grandTotalText',
-        html.includes('id="chatTitle"') && html.includes('id="chatMeta"') && html.includes('id="grandTotalText"') && html.includes('select-text'));
     check('dashboard html uses toLocaleString en-US for numbers', html.includes("toLocaleString('en-US')"));
 
     // Quota and subagent headroom parity checks in webview
-    check('dashboard html contains quotaBadge in header', html.includes('id="quotaBadge"') && html.includes('id="quotaBadgeVal"'));
     check('dashboard html contains subHeadroomBadge in subagents list', html.includes('subHeadroomBadge'));
 }
 
@@ -1885,7 +1830,7 @@ async function testCliToolkitAndStatusline() {
     const reportOutput = cli.formatReport(mockTelemetry);
     check('formatReport contains Context Health box title', reportOutput.includes('Context Health & Headroom'));
     check('formatReport contains Operational Footprint section', reportOutput.includes('Codebase Impact & Operational Footprint'));
-    check('formatReport contains Turn Dynamics & Cache section', reportOutput.includes('Turn Dynamics & Prompt Cache Acceleration'));
+    check('formatReport contains Turn Dynamics & Cache section', reportOutput.includes('Turn Dynamics & Prompt Cache'));
     check('formatReport contains Subagent Hierarchy section', reportOutput.includes('Subagent Hierarchy & Headroom'));
     check('formatReport contains subagent context utilization badge', reportOutput.includes('42.1k / 256k · 16.4%'));
 
@@ -2076,11 +2021,11 @@ async function testStage1Upgrades() {
     check('normalizeQuotaResponse strips 1970-01-01 sentinel reset_time', Boolean(normQuota && normQuota['gemini-weekly'] && normQuota['gemini-weekly'].reset_time === null));
     check('normalizeQuotaResponse preserves valid 3p-5h bucket', Boolean(normQuota && normQuota['3p-5h'] && normQuota['3p-5h'].remaining_fraction === 0.85));
 
-    // cacheSchemaVersion: 2 discard-and-rescan
+    // cacheSchemaVersion: 3 discard-and-rescan (timestamps added to timeline items)
     reader.clearAnalysisCache();
     reader.loadAnalysisCache({ conversations: { 'abc': { mtimeMs: 1, size: 1, stats: { calls: 1 } } } });
     const dumpAfterV1 = reader.dumpAnalysisCache();
-    check('loadAnalysisCache discards v1 cache without cacheSchemaVersion: 2', dumpAfterV1.cacheSchemaVersion === 2 && Object.keys(dumpAfterV1.conversations).length === 0);
+    check('loadAnalysisCache discards pre-v3 cache without cacheSchemaVersion: 3', dumpAfterV1.cacheSchemaVersion === 3 && Object.keys(dumpAfterV1.conversations).length === 0);
 
     // Tier 3 transcript.jsonl fallback
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-stage1-'));
@@ -2145,13 +2090,6 @@ async function testStage2And3Upgrades() {
     section('17. stage 2 & 3 upgrades (UI makeover, sidecar 2.0, plugin separation)');
     const { getDashboardHtml } = require('../dashboardHtml');
     const vsHtml = getDashboardHtml([], null, { nonce: 'abc', cspSource: 'vscode-webview://1' });
-    check('Dashboard UI Makeover includes Analytics view, Cache Forensics, Context Hogs & Economics',
-        vsHtml.includes('id="analyticsView"') &&
-        vsHtml.includes('id="forensicsAccordion"') &&
-        vsHtml.includes('id="hogsAccordion"') &&
-        vsHtml.includes('id="kpiWarmCache"') &&
-        vsHtml.includes('id="kpiEstCost"') &&
-        vsHtml.includes('id="kpiSpeed"'));
     check('VS Code CSP omits connect-src self', !vsHtml.includes("connect-src 'self'"));
 
     const scHtml = getDashboardHtml([], null, { nonce: 'abc', cspSource: "'self'", isSidecar: true });
@@ -2233,40 +2171,28 @@ async function testStage2And3Upgrades() {
         enriched.cacheMissForensics.some(m => m.reason === 'Model Switch'));
 
     const stripRes = reader.prepareConversationsForWebview([
-        { id: 'sel', stats: { calls: 1, contextTimeline: [{ turn: 1, input: 100 }], contextHogs: [{ turn: 1, tokens: 100 }], cacheMissForensics: [] } },
-        { id: 'other', stats: { calls: 1, contextTimeline: [{ turn: 1, input: 100 }], contextHogs: [{ turn: 1, tokens: 100 }], cacheMissForensics: [] } }
+        { id: 'sel', stats: { calls: 1, contextTimeline: [{ turn: 1, input: 100 }], cacheMissForensics: [{ turn: 1, wastedTokens: 100, reason: 'TTL / Cache Expiry' }] } },
+        { id: 'other', stats: { calls: 1, contextTimeline: [{ turn: 1, input: 100 }], cacheMissForensics: [{ turn: 1, wastedTokens: 100, reason: 'TTL / Cache Expiry' }] } }
     ], 'sel', { timelineBudgetBytes: 64 * 1024 });
     check('prepareConversationsForWebview marks inactive stripped chats with detailsStripped: true',
         !stripRes[0].stats.detailsStripped && stripRes[1].stats.detailsStripped === true);
 
     const clientSrc = fs.readFileSync(path.join(__dirname, '..', 'ui', 'client.js'), 'utf8');
-    check('ui/client.js lazy-loads detailsStripped, clamps cacheNorm, handles deleteResult, live warmth cutoff & batch deleteConversations',
+    const extCheckSrc = fs.readFileSync(path.join(__dirname, '..', 'extension.js'), 'utf8');
+    const sidecarMainSrc = fs.readFileSync(path.join(__dirname, '..', 'sidecars', 'antigravity-telemetry', 'main.mjs'), 'utf8');
+    const markupSrc = fs.readFileSync(path.join(__dirname, '..', 'ui', 'markup.js'), 'utf8');
+    check('host & UI contracts (lazy hydration, deleteResult, status bar, sidecar root & CSP)',
         clientSrc.includes('s.detailsStripped') &&
-        clientSrc.includes('hydratedCalls') &&
-        clientSrc.includes('isLiveWarm = elapsedSec <= warmWindowSec') &&
         clientSrc.includes('Math.min(pt.cached || 0, ctxVal)') &&
         clientSrc.includes("msg.type === 'deleteResult'") &&
-        clientSrc.includes("command: 'deleteConversations'"));
-
-    const extCheckSrc = fs.readFileSync(path.join(__dirname, '..', 'extension.js'), 'utf8');
-    check('extension.js guards logs, status bar context/quota, disabled buckets and batch deleteConversations',
+        !clientSrc.includes('directKids.some(k => (directChildren.get(k.id) || []).length > 0)') &&
         extCheckSrc.includes('ensureLogChannel') &&
         extCheckSrc.includes('selectQuotaBuckets') &&
-        extCheckSrc.includes('getCompactStatusQuotaText') &&
-        extCheckSrc.includes('TRASH_LABEL') &&
         extCheckSrc.indexOf('updateStatusBar();') < extCheckSrc.indexOf('if (hasChanged || forcePost || forceScan)') &&
-        extCheckSrc.includes('s.currentContext != null ? s.currentContext : s.contextTokens') &&
-        extCheckSrc.includes('1970-01-01T00:00:00') &&
-        extCheckSrc.includes("message.command === 'deleteConversations'"));
-
-    const sidecarMainSrc = fs.readFileSync(path.join(__dirname, '..', 'sidecars', 'antigravity-telemetry', 'main.mjs'), 'utf8');
-    check('sidecar main.mjs wires custom antigravityRoot, activeDataSource, selectedId etag & snapshot on delete',
         sidecarMainSrc.includes('setCustomAntigravityRoot') &&
         sidecarMainSrc.includes('activeDataSource') &&
-        sidecarMainSrc.includes('focusId') &&
-        sidecarMainSrc.includes('convSig') &&
-        sidecarMainSrc.includes("body.command === 'deleteConversations'") &&
-        sidecarMainSrc.includes('trajectorySummaries'));
+        !markupSrc.includes('exportSvgBtn') &&
+        !markupSrc.includes('exportPngBtn'));
 
     const lsClient = require('../lsClient');
     const grpNorm = lsClient.normalizeQuotaResponse({
@@ -2291,14 +2217,6 @@ async function testStage2And3Upgrades() {
     check('selectQuotaBuckets matches argon/carbon pools dynamically alongside weekly bucket',
         Boolean(argonPick && argonPick.primaryKey === 'argon-5h' && argonPick.weeklyKey === 'argon-weekly'));
 
-    check('ui/client.js supports Weekly badge, POSIX URIs, collapsible drawers, jump-range expand & visible Batch ghosts',
-        clientSrc.includes("label += ' · Wk: '") &&
-        clientSrc.includes('stripFileUriPrefix') &&
-        clientSrc.includes('toLocalDateKey') &&
-        clientSrc.includes('getFilteredSessionsList') &&
-        clientSrc.includes('0% · Cold') &&
-        !clientSrc.includes('directKids.some(k => (directChildren.get(k.id) || []).length > 0)'));
-
     const recentDiverge = reader.enrichSessionAnalytics({
         calls: 6,
         modelName: 'gemini-4-hydrogen',
@@ -2318,16 +2236,6 @@ async function testStage2And3Upgrades() {
     check('warmCacheRate evaluates active post-compaction window separately from lifetime cacheVolumeRate',
         recentDiverge.lifetimeCacheRate === '45.0' && recentDiverge.warmCacheRate === '90.0');
 
-    const markupSrc = fs.readFileSync(path.join(__dirname, '..', 'ui', 'markup.js'), 'utf8');
-    check('ui/markup.js removes dead SVG/PNG buttons and supports Since Compact / 25 / 50 / 100 / 250 / All',
-        !markupSrc.includes('exportSvgBtn') &&
-        !markupSrc.includes('exportPngBtn') &&
-        markupSrc.includes('value="since_compact"') &&
-        markupSrc.includes('value="250"'));
-    check('ui/client.js constrains Output series to bottom band and supports since_compact scrubber',
-        clientSrc.includes('outBandH = plotH * 0.22') &&
-        clientSrc.includes("timelineRange === 'since_compact'"));
-
     const gitignoreSrc = fs.readFileSync(path.join(__dirname, '..', '.gitignore'), 'utf8');
     const vscodeignoreSrc = fs.readFileSync(path.join(__dirname, '..', '.vscodeignore'), 'utf8');
     check('.gitignore excludes dist/ and .vscodeignore excludes dist/**, sidecars/**, and planning docs',
@@ -2341,8 +2249,8 @@ async function testStage2And3Upgrades() {
     const rootPkg = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8'));
     const rootPlugin = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'plugin.json'), 'utf8'));
     const sidecarPkg = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'sidecars', 'antigravity-telemetry', 'package.json'), 'utf8'));
-    check('all manifests aligned on version 1.3.1',
-        rootPkg.version === '1.3.1' && rootPlugin.version === '1.3.1' && sidecarPkg.version === '1.3.1');
+    check('all manifests aligned on version 1.3.2',
+        rootPkg.version === '1.3.2' && rootPlugin.version === '1.3.2' && sidecarPkg.version === '1.3.2');
 
     const releaseYml = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'release.yml'), 'utf8');
     check('release.yml zips and attaches single-surface plugin bundles alongside VSIX',
@@ -2352,10 +2260,6 @@ async function testStage2And3Upgrades() {
 
     check('Sidecar-First UI includes light-theme contrast, filter toggle, follow pill, composition breakdown & 50%/75% guides',
         cssInput.includes('[data-theme="light"] .text-emerald-400') &&
-        markupSrc.includes('id="filterDrawerBtn"') &&
-        markupSrc.includes('id="sidecarFollowBtn"') &&
-        markupSrc.includes('id="contextBreakdownAccordion"') &&
-        markupSrc.includes('id="analyticsStartLabel"') &&
         clientSrc.includes('getHostConversationId') &&
         clientSrc.includes('for (const frac of [0.75, 0.5])') &&
         clientSrc.includes('agentApiMetaCache') === false &&
@@ -2381,6 +2285,203 @@ async function testStage2And3Upgrades() {
             fs.rmSync(bdDir, { recursive: true, force: true });
         }
     }
+}
+
+async function testCacheAutopsyAndTimestamps() {
+    section('19. cache autopsy, per-turn timestamps & degraded UI contract');
+    const reader = require('../telemetryReader');
+    const clientSrc19 = fs.readFileSync(path.join(__dirname, '..', 'ui', 'client.js'), 'utf8');
+    const markupSrc19 = fs.readFileSync(path.join(__dirname, '..', 'ui', 'markup.js'), 'utf8');
+    const readerSrc19 = fs.readFileSync(path.join(__dirname, '..', 'telemetryReader.js'), 'utf8');
+    const sidecarSrc19 = fs.readFileSync(path.join(__dirname, '..', 'sidecars', 'antigravity-telemetry', 'main.mjs'), 'utf8');
+
+    // --- decodeStepTimestampMs: Tag1 -> Tag1 varint seconds ---
+    const encodeVarint = (n) => { const out = []; let v = BigInt(n); do { let b = Number(v & 0x7fn); v >>= 7n; if (v > 0n) b |= 0x80; out.push(b); } while (v > 0n); return out; };
+    const inner = [0x08, ...encodeVarint(1760000000)];
+    const metaBuf = Buffer.from([0x0a, inner.length, ...inner]);
+    check('decodeStepTimestampMs decodes Tag1->Tag1 seconds to ms', reader.decodeStepTimestampMs(metaBuf) === 1760000000 * 1000);
+    check('decodeStepTimestampMs rejects garbage', reader.decodeStepTimestampMs(Buffer.from([1, 2, 3])) === null);
+
+    // --- dailyBuckets: per-turn local-date split (no longer collapsed onto mtime) ---
+    const d10 = new Date(2026, 11, 10, 10, 0, 0).getTime();
+    const d15 = new Date(2026, 11, 15, 10, 0, 0).getTime();
+    const spread = reader.enrichSessionAnalytics({
+        modelName: 'Gemini 3.8 Flash', cacheVolumeRate: '0.0',
+        contextTimeline: [
+            { turn: 1, modelName: 'Gemini 3.8 Flash', tsMs: d10, input: 10000, fresh: 10000, cached: 0, output: 100 },
+            { turn: 2, modelName: 'Gemini 3.8 Flash', tsMs: d15, input: 12000, fresh: 2000, cached: 10000, output: 100 }
+        ]
+    }, new Date(2026, 11, 19, 12).getTime());
+    check('dailyBuckets splits turns across actual local days via tsMs',
+        Object.keys(spread.dailyBuckets).length === 2 && !!spread.dailyBuckets['2026-12-10'] && !!spread.dailyBuckets['2026-12-15']);
+
+    // --- Totals cover ALL misses even though the row list is capped ---
+    const manyTl = [];
+    for (let i = 0; i <= 40; i++) {
+        manyTl.push({ turn: i + 1, modelName: 'Claude Sonnet 4.5', tsMs: d10 + i * 3600000, input: 5000, fresh: 5000, cached: 0, output: 10 });
+    }
+    const many = reader.enrichSessionAnalytics({ modelName: 'Claude Sonnet 4.5', cacheVolumeRate: '0.0', contextTimeline: manyTl }, d10 + 41 * 3600000);
+    check('cacheMissTotals counts all 40 misses while row list stays capped',
+        many.cacheMissTotals.count === 40 && many.cacheMissTotals.wastedTokens === 200000 && many.cacheMissForensics.length <= 28 && many.cacheMissForensics.length < 40);
+    check('cacheMissTotals byReason attributes TTL expiry for 1h gaps (Claude)',
+        !!many.cacheMissTotals.byReason['TTL / Cache Expiry'] && many.cacheMissTotals.byReason['TTL / Cache Expiry'].count === 40);
+
+    // --- Post-compaction summary excludes the compaction turn itself and counts subsequent breaks ---
+    const compactEnd = reader.enrichSessionAnalytics({
+        modelName: 'Gemini 3.8 Flash', cacheVolumeRate: '0.0',
+        contextTimeline: [
+            { turn: 1, modelName: 'Gemini 3.8 Flash', tsMs: d15, input: 10000, fresh: 10000, cached: 0, output: 10 },
+            { turn: 2, modelName: 'Gemini 3.8 Flash', tsMs: d15 + 60000, input: 8000, fresh: 7000, cached: 1000, output: 10, isCompacted: true, compactedAmount: 2000 }
+        ]
+    }, d15 + 3600000);
+    check('postCompactionMisses excludes final-turn compaction itself (0 breaks after compact)',
+        compactEnd.postCompactionMisses.count === 0 && compactEnd.postCompactionMisses.sinceTurn === 2 && compactEnd.postCompactionMisses.topReason === null);
+
+    // --- TTL confidence boundaries (Claude 300s) ---
+    const ttlCase = (gapSec) => reader.enrichSessionAnalytics({
+        modelName: 'Claude Sonnet 4.5', cacheVolumeRate: '0.0',
+        contextTimeline: [
+            { turn: 1, modelName: 'Claude Sonnet 4.5', tsMs: d10, input: 10000, fresh: 0, cached: 10000, output: 10 },
+            { turn: 2, modelName: 'Claude Sonnet 4.5', tsMs: d10 + gapSec * 1000, input: 5000, fresh: 5000, cached: 0, output: 10 }
+        ]
+    }, d10 + gapSec * 1000).cacheMissForensics[0];
+    const ttlExpired = ttlCase(360);
+    const ttlLikely = ttlCase(270);
+    const ttlShort = ttlCase(60);
+    check('TTL confidence: gap >= TTL is expired', !!ttlExpired && ttlExpired.confidence === 'expired' && ttlExpired.reason === 'TTL / Cache Expiry' && ttlExpired.idleGapSec === 360);
+    check('TTL confidence: gap near TTL is likely', !!ttlLikely && ttlLikely.confidence === 'likely');
+    check('TTL confidence: short gap with no cause relabels to Upstream / Unknown', !!ttlShort && ttlShort.reason === 'Upstream / Unknown' && ttlShort.confidence === 'unknown');
+
+    // --- JSONL Tier 3 timestamps ---
+    const jsonlDir19 = fs.mkdtempSync(path.join(os.tmpdir(), 'agyt-ts19-'));
+    try {
+        const jp = path.join(jsonlDir19, 't.jsonl');
+        const jlines = [
+            JSON.stringify({ type: 'PLANNER_RESPONSE', model: 'Gemini 3.8 Flash', created_at: new Date(2026, 11, 10, 10, 0, 0).toISOString(), usage: { inputTokens: 1000, cacheReadInputTokens: 0, outputTokens: 10 } }),
+            JSON.stringify({ type: 'PLANNER_RESPONSE', model: 'Gemini 3.8 Flash', created_at: new Date(2026, 11, 15, 10, 0, 0).toISOString(), usage: { inputTokens: 2000, cacheReadInputTokens: 1000, outputTokens: 20 } })
+        ].join('\n') + '\n';
+        fs.writeFileSync(jp, jlines, 'utf8');
+        const ja = reader.analyzeTranscriptJsonl(jp, null, jsonlDir19, 'conv19');
+        const je = ja ? reader.enrichSessionAnalytics(ja, Date.parse('2026-12-19T12:00:00Z')) : null;
+        check('Tier3 JSONL created_at drives dailyBuckets days',
+            !!(je && je.dailyBuckets['2026-12-10'] && je.dailyBuckets['2026-12-15']));
+    } finally {
+        fs.rmSync(jsonlDir19, { recursive: true, force: true });
+    }
+
+    // --- UI/CSS/CLI static guardrails (kept minimal; behavior is tested above) ---
+    const cssSrc19 = fs.readFileSync(path.join(__dirname, '..', 'media', 'tailwind-input.css'), 'utf8');
+    const cliSrc19 = fs.readFileSync(path.join(__dirname, '..', 'bin', 'cli.js'), 'utf8');
+    check('dead contextHogs/cacheBreakInsight/py-0.2/bg-cyan-500/30/x-faster removed',
+        !clientSrc19.includes('contextHogs') &&
+        !readerSrc19.includes('contextHogs') &&
+        !markupSrc19.includes('id="cacheBreakInsight"') &&
+        markupSrc19.includes('id="degradedBanner"') &&
+        markupSrc19.includes('id="cacheSurvivalDetails"') &&
+        !clientSrc19.includes('py-0.2') &&
+        !markupSrc19.includes('py-0.2') &&
+        !clientSrc19.includes('bg-cyan-500/30') &&
+        !cliSrc19.includes('x faster'));
+    check('privacy-shield blurs identifying selectors including #chatSelect and #workspaceSelect',
+        cssSrc19.includes('#chatSelect') && cssSrc19.includes('#workspaceSelect') && cssSrc19.includes('#convList') && cssSrc19.includes('#analyticsRankings') && cssSrc19.includes('#subagentBreadcrumb'));
+    check('quota provenance & VS Code webview state persistence guarded',
+        clientSrc19.includes("currentQuota.source === 'ls-rpc' && !currentQuota.stale") &&
+        clientSrc19.includes('vscode.setState') &&
+        clientSrc19.includes('vscode.getState'));
+    check('sidecar coalesces warm scan via computeSnapshot and exposes catalogAvailable',
+        sidecarSrc19.includes('computeSnapshot(false).catch') && sidecarSrc19.includes('catalogAvailable: payload.catalogAvailable'));
+
+    // --- Audit regression checks ---
+    const oldTurnTs = Date.now() - 3 * 3600 * 1000;
+    const oldSurvival = reader.enrichSessionAnalytics({
+        modelName: 'Gemini 3.8 Flash', cacheVolumeRate: '50.0',
+        contextTimeline: [
+            { turn: 1, modelName: 'Gemini 3.8 Flash', tsMs: oldTurnTs - 60000, input: 10000, fresh: 10000, cached: 0, output: 10 },
+            { turn: 2, modelName: 'Gemini 3.8 Flash', tsMs: oldTurnTs, input: 12000, fresh: 2000, cached: 10000, output: 10 }
+        ]
+    }, oldTurnTs + 12000);
+    check('cacheSurvivalCurve.nowGapSec tracks live Date.now() as integer (not frozen mtimeMs)',
+        !!oldSurvival.cacheSurvivalCurve &&
+        oldSurvival.cacheSurvivalCurve.lastTurnTsMs === oldTurnTs &&
+        Number.isInteger(oldSurvival.cacheSurvivalCurve.nowGapSec) &&
+        oldSurvival.cacheSurvivalCurve.nowGapSec >= 3 * 3600 - 5);
+
+    const growthNoEvict = reader.enrichSessionAnalytics({
+        modelName: 'Claude Sonnet 4.5', cacheVolumeRate: '44.0',
+        contextTimeline: [
+            { turn: 1, modelName: 'Claude Sonnet 4.5', tsMs: d10, input: 4000, fresh: 0, cached: 4000, output: 10 },
+            { turn: 2, modelName: 'Claude Sonnet 4.5', tsMs: d10 + 60000, input: 9000, fresh: 5000, cached: 4000, output: 10 }
+        ]
+    }, d10 + 60000);
+    check('normal context growth with steady cached tokens does not emit false-positive cache break',
+        growthNoEvict.cacheMissTotals.count === 0);
+
+    const compactAndSwitch = reader.enrichSessionAnalytics({
+        modelName: 'Gemini 3.8 Flash', cacheVolumeRate: '0.0',
+        contextTimeline: [
+            { turn: 1, modelName: 'Gemini 3.8 Flash', tsMs: d10, input: 20000, fresh: 20000, cached: 0, output: 10 },
+            { turn: 2, modelName: 'Claude Sonnet 4.5', tsMs: d10 + 60000, input: 8000, fresh: 7000, cached: 1000, output: 10, isCompacted: true, compactedAmount: 12000 }
+        ]
+    }, d10 + 60000);
+    check('compaction turns are excluded from Cache Breaks even on simultaneous model switch',
+        compactAndSwitch.cacheMissForensics.length === 0 && compactAndSwitch.cacheMissTotals.count === 0);
+
+    // --- Cache/survival behavior regression tests ---
+    const partialAfterLongPause = reader.enrichSessionAnalytics({
+        modelName: 'Claude Sonnet 4.5', cacheVolumeRate: '4.0',
+        contextTimeline: [
+            { turn: 1, modelName: 'Claude Sonnet 4.5', tsMs: d10, input: 88000, fresh: 0, cached: 88000, output: 10 },
+            { turn: 2, modelName: 'Claude Sonnet 4.5', tsMs: d10 + 3600000, input: 89000, fresh: 85000, cached: 4000, output: 10 }
+        ]
+    }, d10 + 3600000);
+    check('partial system-prefix cache after 1h pause attributes TTL / Cache Expiry (not Partial Cache Drop)',
+        partialAfterLongPause.cacheMissForensics.length === 1 &&
+        partialAfterLongPause.cacheMissForensics[0].reason === 'TTL / Cache Expiry' &&
+        partialAfterLongPause.cacheMissForensics[0].confidence === 'expired');
+
+    const bigMsgAfterLongPause = reader.enrichSessionAnalytics({
+        modelName: 'Claude Sonnet 4.5', cacheVolumeRate: '0.0',
+        contextTimeline: [
+            { turn: 1, modelName: 'Claude Sonnet 4.5', tsMs: d10, input: 50000, fresh: 0, cached: 50000, output: 10 },
+            { turn: 2, modelName: 'Claude Sonnet 4.5', tsMs: d10 + 7200000, input: 65000, fresh: 65000, cached: 0, output: 10 }
+        ]
+    }, d10 + 7200000);
+    check('+15k message after 2h pause attributes TTL / Cache Expiry (not Context / Tool Injection)',
+        bigMsgAfterLongPause.cacheMissForensics.length === 1 &&
+        bigMsgAfterLongPause.cacheMissForensics[0].reason === 'TTL / Cache Expiry');
+
+    const survivalGrowth = reader.enrichSessionAnalytics({
+        modelName: 'Gemini 3.8 Flash', cacheVolumeRate: '40.0',
+        contextTimeline: [
+            { turn: 1, modelName: 'Gemini 3.8 Flash', tsMs: d10, input: 4000, fresh: 0, cached: 4000, output: 10 },
+            { turn: 2, modelName: 'Gemini 3.8 Flash', tsMs: d10 + 10000, input: 10000, fresh: 6000, cached: 4000, output: 10 }
+        ]
+    }, d10 + 10000);
+    check('cacheSurvivalCurve counts steady prevCached >= 90% as warm despite added tool output',
+        survivalGrowth.cacheSurvivalCurve && survivalGrowth.cacheSurvivalCurve.bins[0].hitPct === 100);
+
+    const stillColdCase = reader.enrichSessionAnalytics({
+        modelName: 'Gemini 3.8 Flash', cacheVolumeRate: '0.0',
+        contextTimeline: [
+            { turn: 1, modelName: 'Gemini 3.8 Flash', tsMs: d10, input: 10000, fresh: 10000, cached: 0, output: 10 },
+            { turn: 2, modelName: 'Gemini 3.8 Flash', tsMs: d10 + 30000, input: 12000, fresh: 12000, cached: 0, output: 10 }
+        ]
+    }, d10 + 30000);
+    check('short-gap consecutive cold turns (prevCached === 0 && cached === 0) label Still Cold',
+        stillColdCase.cacheMissForensics.length === 1 && stillColdCase.cacheMissForensics[0].reason === 'Still Cold');
+
+    const geminiGap = (gapSec) => reader.enrichSessionAnalytics({
+        modelName: 'Gemini 3.8 Flash', cacheVolumeRate: '0.0',
+        contextTimeline: [
+            { turn: 1, modelName: 'Gemini 3.8 Flash', tsMs: d10, input: 20000, fresh: 0, cached: 20000, output: 10 },
+            { turn: 2, modelName: 'Gemini 3.8 Flash', tsMs: d10 + gapSec * 1000, input: 21000, fresh: 21000, cached: 0, output: 10 }
+        ]
+    }, d10 + gapSec * 1000).cacheMissForensics[0];
+    const g10 = geminiGap(600);
+    const g17 = geminiGap(1020);
+    check('Gemini 1200s heuristic: 10m stays Upstream / Unknown, 17m labels Likely TTL Expiry',
+        !!g10 && g10.reason === 'Upstream / Unknown' &&
+        !!g17 && g17.reason === 'TTL / Cache Expiry' && g17.confidence === 'likely');
 }
 
 (async () => {
@@ -2454,27 +2555,8 @@ async function testUpdateCheckerAndPolish() {
     // Runtime smoke test for updateQuotaBadge / renderDetail with live-shaped multi-bucket quota (catches scoping bugs like pKey ReferenceError)
     const vm = require('vm');
     const { getDashboardHtml } = require('../dashboardHtml');
-    const smokeEls = new Map();
-    const smokeEl = (id) => {
-        if (!smokeEls.has(id)) {
-            const cls = new Set();
-            smokeEls.set(id, {
-                id, textContent: '', innerHTML: '', value: '', title: '', disabled: false, checked: true, open: true, className: '', style: {}, tagName: 'DIV',
-                classList: { add: (...a) => a.forEach(x => cls.add(x)), remove: (...a) => a.forEach(x => cls.delete(x)), contains: x => cls.has(x), toggle: (x, f) => f ? cls.add(x) : cls.delete(x) },
-                appendChild() {}, removeChild() {}, setAttribute() {}, removeAttribute() {}, getAttribute() { return ''; },
-                addEventListener() {}, querySelector() { return null; }, querySelectorAll() { return []; },
-                getBoundingClientRect() { return { width: 380, height: 180, left: 0, top: 0 }; },
-                closest() { return null; }, focus() {}, scrollIntoView() {}
-            });
-        }
-        return smokeEls.get(id);
-    };
-    const smokeDoc = {
-        hidden: false, body: smokeEl('body'), documentElement: smokeEl('html'),
-        getElementById: id => smokeEl(id), querySelector: () => null, querySelectorAll: () => [],
-        createElement: () => smokeEl('el_' + Math.random()), createElementNS: () => smokeEl('svg_' + Math.random()),
-        addEventListener() {}, activeElement: null
-    };
+    const smokeDoc = makeUnifiedDomMock();
+    const smokeEl = (id) => smokeDoc.getElementById(id);
     const smokeWin = {
         innerWidth: 380, innerHeight: 800, document: smokeDoc, location: { search: '' },
         addEventListener() {}, dispatchEvent() {}, setInterval() { return 1; }, setTimeout() { return 1; }, clearTimeout() {},
@@ -2514,6 +2596,7 @@ async function testUpdateCheckerAndPolish() {
     await testStage1Upgrades();
     await testStage2And3Upgrades();
     await testUpdateCheckerAndPolish();
+    await testCacheAutopsyAndTimestamps();
 
     console.log(`\n${passed} passed, ${failed} failed`);
     process.exit(failed === 0 ? 0 : 1);

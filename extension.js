@@ -301,7 +301,9 @@ async function updateTelemetry(options = {}) {
           dataSource: cfg.dataSource,
           currentWorkspaceName: getCurrentWorkspaceName(),
           currentWorkspacePaths: getCurrentWorkspaceFolders(),
-          quota: telemetryState.quota || null
+          quota: telemetryState.quota || null,
+          engineTier: telemetryState.engineTier || 'node-sqlite',
+          catalogAvailable: telemetryState.catalogAvailable !== false
         });
       }
     }
@@ -412,13 +414,14 @@ function getCompactStatusQuotaText(quotaObj, modelName) {
 const TRASH_LABEL = process.platform === 'win32' ? 'Recycle Bin' : 'Trash';
 
 async function reportDeleteResult(result, label, recycled) {
+  const effectiveRecycled = typeof result.recycled === 'boolean' ? result.recycled : recycled;
   const mb = (result.freedBytes / (1024 * 1024)).toFixed(1);
   const name = label || result.conversationId;
 
   if (result.failures.length === 0) {
     if (result.deletedItems.length === 0) {
       vscode.window.showInformationMessage(`Nothing to delete for "${name}" — no local files were found.`);
-    } else if (recycled) {
+    } else if (effectiveRecycled) {
       vscode.window.showInformationMessage(`Moved "${name}" to the ${TRASH_LABEL} (${mb} MB recoverable).`);
     } else {
       vscode.window.showInformationMessage(`Permanently deleted "${name}" (freed ${mb} MB).`);
@@ -825,7 +828,8 @@ async function promptDeleteConversation() {
 
   if (confirm) {
     try {
-      const res = await deleteConversation(selected.convId, { recycleBin: recycle });
+      const delConv = telemetryState.conversations.find(c => c.id === selected.convId);
+      const res = await deleteConversation(selected.convId, { recycleBin: recycle, rootDir: delConv ? delConv.rootDir : undefined });
       await reportDeleteResult(res, selected.convTitle, recycle);
       updateTelemetry();
     } catch (err) {
@@ -850,7 +854,9 @@ function openDashboard(selectedConvId) {
       workspaceFilter: getConfig().workspaceFilter,
       currentWorkspaceName: getCurrentWorkspaceName(),
       currentWorkspacePaths: getCurrentWorkspaceFolders(),
-      quota: telemetryState.quota || null
+      quota: telemetryState.quota || null,
+      engineTier: telemetryState.engineTier || 'node-sqlite',
+      catalogAvailable: telemetryState.catalogAvailable !== false
     });
     return;
   }
@@ -898,7 +904,9 @@ function openDashboard(selectedConvId) {
       workspaceFilter: getConfig().workspaceFilter,
       currentWorkspaceName: getCurrentWorkspaceName(),
       currentWorkspacePaths: getCurrentWorkspaceFolders(),
-      quota: telemetryState.quota || null
+      quota: telemetryState.quota || null,
+      engineTier: telemetryState.engineTier || 'node-sqlite',
+      catalogAvailable: telemetryState.catalogAvailable !== false
     }
   );
 
@@ -907,7 +915,8 @@ function openDashboard(selectedConvId) {
       const { conversationId, title } = message;
       const recycle = getConfig().deleteToRecycleBin;
       try {
-        const res = await deleteConversation(conversationId, { recycleBin: recycle });
+        const delConv = telemetryState.conversations.find(c => c.id === conversationId);
+        const res = await deleteConversation(conversationId, { recycleBin: recycle, rootDir: delConv ? delConv.rootDir : undefined });
         await reportDeleteResult(res, title, recycle);
         updateTelemetry();
       } catch (err) {
@@ -920,7 +929,8 @@ function openDashboard(selectedConvId) {
       const failures = [];
       for (const id of message.conversationIds) {
         try {
-          const res = await deleteConversation(id, { recycleBin: recycle });
+          const delConvB = telemetryState.conversations.find(c => c.id === id);
+          const res = await deleteConversation(id, { recycleBin: recycle, rootDir: delConvB ? delConvB.rootDir : undefined });
           totalFreed += (res && res.freedBytes) || 0;
           if (res && res.success && res.deletedItems && res.deletedItems.length > 0) deletedCount++;
           if (res && Array.isArray(res.failures)) failures.push(...res.failures);
@@ -939,6 +949,8 @@ function openDashboard(selectedConvId) {
         vscode.window.showWarningMessage(`Batch clean finished (${deletedCount} cleaned, ${mb} MB freed) with ${failures.length} error(s): ${failures[0].reason}`);
       }
       updateTelemetry();
+    } else if (message.command === 'setSqlitePath') {
+      promptSetSqlitePath();
     } else if (message.command === 'refresh') {
       updateTelemetry({ forceScan: true, forcePost: true });
     } else if (message.command === 'setDataSource') {
@@ -990,7 +1002,6 @@ function openDashboard(selectedConvId) {
       const conv = telemetryState.conversations.find(c => c.id === message.conversationId);
       const timeline = (conv && conv.stats && conv.stats.contextTimeline) ? conv.stats.contextTimeline : [];
       const activity = (conv && conv.stats && conv.stats.activity) ? conv.stats.activity : null;
-      const contextHogs = (conv && conv.stats && conv.stats.contextHogs) ? conv.stats.contextHogs : [];
       const cacheMissForensics = (conv && conv.stats && conv.stats.cacheMissForensics) ? conv.stats.cacheMissForensics : [];
       const contextBreakdown = (conv && conv.stats && conv.stats.contextBreakdown) ? conv.stats.contextBreakdown : null;
       if (currentPanel) {
@@ -999,7 +1010,6 @@ function openDashboard(selectedConvId) {
           conversationId: message.conversationId,
           timeline,
           activity,
-          contextHogs,
           cacheMissForensics,
           contextBreakdown
         });
@@ -1158,6 +1168,12 @@ function activate(context) {
         currentPanel.webview.postMessage({
           type: 'workspaceFilterConfigUpdate',
           workspaceFilter: getConfig().workspaceFilter
+        });
+      }
+      if (e.affectsConfiguration('antigravity.deleteToRecycleBin') && currentPanel) {
+        currentPanel.webview.postMessage({
+          type: 'deleteConfigUpdate',
+          deleteToRecycleBin: getConfig().deleteToRecycleBin
         });
       }
       if (e.affectsConfiguration('antigravity.sqlitePath')) {

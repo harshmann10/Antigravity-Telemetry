@@ -37,7 +37,7 @@ let NodeDatabaseSync = null;
   }
 })();
 
-const CACHE_SCHEMA_VERSION = 2;
+const CACHE_SCHEMA_VERSION = 3;
 const MAX_SQLITE_POOL = 5;
 let activeSqliteProcs = 0;
 const sqliteProcQueue = [];
@@ -127,6 +127,20 @@ function isNodeSqliteFallbackError(err) {
   const code = [err.code, err.errstr].filter(Boolean).join(' ');
   const msg = String(err.message || '');
   return /SQLITE_CANTOPEN|SQLITE_READONLY|SQLITE_BUSY|unable to open|readonly|locked/i.test(`${code} ${msg}`);
+}
+
+function withReadOnlySqlite(dbPath, fn) {
+  if (!shouldUseNodeSqlite()) return { ok: false, fallback: true };
+  let db = null;
+  try {
+    db = openNodeSqliteReadOnly(dbPath);
+    if (!db) return { ok: false, fallback: true };
+    return { ok: true, value: fn(db) };
+  } catch (err) {
+    return { ok: false, fallback: isNodeSqliteFallbackError(err), error: err };
+  } finally {
+    if (db) { try { db.close(); } catch { } }
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -267,8 +281,7 @@ function prepareConversationsForWebview(conversations, selectedId, options = {})
     }
 
     if (!c || !c.stats) return c;
-    const hasDetails = (Array.isArray(c.stats.contextHogs) && c.stats.contextHogs.length > 0) ||
-      (Array.isArray(c.stats.cacheMissForensics) && c.stats.cacheMissForensics.length > 0) ||
+    const hasDetails = (Array.isArray(c.stats.cacheMissForensics) && c.stats.cacheMissForensics.length > 0) ||
       (Array.isArray(c.stats.contextBreakdown) && c.stats.contextBreakdown.length > 0);
     if ((!hasTimeline || keepTimeline) && !hasFilesList && !hasDetails) {
       return c;
@@ -278,7 +291,6 @@ function prepareConversationsForWebview(conversations, selectedId, options = {})
       stats: {
         ...c.stats,
         contextTimeline: keepTimeline ? timeline : [],
-        contextHogs: [],
         cacheMissForensics: [],
         contextBreakdown: null,
         detailsStripped: true,
@@ -472,13 +484,6 @@ function setDataSource(source) {
 
 function setCustomAntigravityRoot(rootDir) {
   customAntigravityRoot = (rootDir && typeof rootDir === 'string') ? path.resolve(rootDir) : null;
-}
-
-function detectRunningEnvironment() {
-  if (process.execPath && /antigravity/i.test(process.execPath)) {
-    return 'ide';
-  }
-  return null;
 }
 
 function getInstallationRoots(preference, hostEditor, overrideRoot) {
@@ -1086,24 +1091,14 @@ async function extractInDbMetadata(dbPath, sqliteBin) {
   let prompt = '';
   let usedTier1 = false;
 
-  if (shouldUseNodeSqlite()) {
-    let db = null;
-    try {
-      db = openNodeSqliteReadOnly(dbPath);
-      if (db) {
-        const row = db.prepare("SELECT (SELECT data FROM trajectory_metadata_blob WHERE id='main') AS ws_blob, (SELECT step_payload FROM steps WHERE idx=0) AS step_blob;").get();
-        if (row) {
-          if (row.ws_blob) wsUris = extractInDbWorkspaces(toBufferZeroCopy(row.ws_blob));
-          if (row.step_blob) prompt = extractInDbPrompt(toBufferZeroCopy(row.step_blob));
-        }
-        usedTier1 = true;
-      }
-    } catch (err) {
-      if (!isNodeSqliteFallbackError(err)) usedTier1 = true;
-    } finally {
-      if (db) { try { db.close(); } catch { } }
-    }
+  const t1 = withReadOnlySqlite(dbPath, (db) =>
+    db.prepare("SELECT (SELECT data FROM trajectory_metadata_blob WHERE id='main') AS ws_blob, (SELECT step_payload FROM steps WHERE idx=0) AS step_blob;").get()
+  );
+  if (t1.ok && t1.value) {
+    if (t1.value.ws_blob) wsUris = extractInDbWorkspaces(toBufferZeroCopy(t1.value.ws_blob));
+    if (t1.value.step_blob) prompt = extractInDbPrompt(toBufferZeroCopy(t1.value.step_blob));
   }
+  usedTier1 = t1.ok || !t1.fallback;
 
   if (!usedTier1 && sqliteBin) {
     try {
@@ -1140,31 +1135,61 @@ function numField(fieldMap, tag) {
   return typeof v === 'number' && Number.isFinite(v) ? v : 0;
 }
 
+// steps.metadata layout: Tag 1 (Timestamp message) -> Tag 1 (varint seconds).
+function decodeStepTimestampMs(raw) {
+  const buf = toBufferZeroCopy(raw);
+  if (!buf || buf.length === 0) return null;
+  const fields = parseProto(buf);
+  const t1 = fields.find(f => f.tag === 1 && f.type === 'message');
+  if (!t1) return null;
+  const secF = t1.val.find(f => f.tag === 1 && typeof f.val === 'number');
+  if (!secF || !Number.isFinite(secF.val)) return null;
+  const ms = secF.val * 1000;
+  return (ms > 946684800000 && ms < 4102444800000) ? ms : null;
+}
+
+// Map of steps.idx -> tsMs for planner (step_type 15) steps after `sinceIdx`.
+// gen_metadata rows join via Tag 1 -> Tag 20 key "last_step_index" (+1 = step idx).
+async function fetchTurnTimestamps(dbPath, sqliteBin, sinceIdx = -1) {
+  const map = new Map();
+  const since = Number.isFinite(Number(sinceIdx)) ? Math.trunc(Number(sinceIdx)) : -1;
+  const t1 = withReadOnlySqlite(dbPath, (db) =>
+    db.prepare('SELECT idx, metadata FROM steps WHERE step_type = 15 AND metadata IS NOT NULL AND idx > ? ORDER BY idx ASC;').all(since)
+  );
+  if (t1.ok) {
+    for (const r of t1.value) {
+      const ts = decodeStepTimestampMs(r.metadata);
+      if (ts !== null) map.set(Number(r.idx), ts);
+    }
+    return map;
+  }
+  if (!sqliteBin) return map;
+  try {
+    const sql = `SELECT idx, hex(metadata) FROM steps WHERE step_type = 15 AND metadata IS NOT NULL AND idx > ${since} ORDER BY idx ASC;`;
+    const out = await execSqliteAsync(sqliteBin, [dbPath, sql], { maxBuffer: 64 * 1024 * 1024 });
+    for (const line of out.split('\n')) {
+      const m = line.trim().match(/^(\d+)\|([0-9A-Fa-f]+)$/);
+      if (!m) continue;
+      const ts = decodeStepTimestampMs(Buffer.from(m[2], 'hex'));
+      if (ts !== null) map.set(parseInt(m[1], 10), ts);
+    }
+  } catch { /* timestamps are best-effort; buckets fall back to mtime */ }
+  return map;
+}
+
 // One sqlite3 spawn that returns the structural facts (row count / highest idx) plus only the
 // rows added since `lastIdx`. The structural facts are what make it safe to trust the cache:
 // a row count that went *down* means rows were deleted, and a lower max(idx) means the table
 // was rewritten, in which case the running totals must be rebuilt from scratch.
 async function queryNewRows(sqliteBin, dbPath, lastIdx) {
-  if (shouldUseNodeSqlite()) {
-    let db = null;
-    try {
-      db = openNodeSqliteReadOnly(dbPath);
-      if (db) {
-        const sRow = db.prepare('SELECT count(*) AS cnt, ifnull(max(idx), -1) AS max_idx FROM gen_metadata;').get();
-        const structural = sRow ? { count: Number(sRow.cnt) || 0, maxIdx: Number(sRow.max_idx) } : null;
-        const rows = db.prepare('SELECT idx, data FROM gen_metadata WHERE idx > ? ORDER BY idx ASC;').all(lastIdx);
-        return { structural, rows, isRaw: true };
-      }
-    } catch (err) {
-      if (!isNodeSqliteFallbackError(err) || !sqliteBin) {
-        if (!sqliteBin) throw err;
-      }
-    } finally {
-      if (db) { try { db.close(); } catch { } }
-    }
-  }
-
-  if (!sqliteBin) throw new Error('No SQLite engine available');
+  const t1 = withReadOnlySqlite(dbPath, (db) => {
+    const sRow = db.prepare('SELECT count(*) AS cnt, ifnull(max(idx), -1) AS max_idx FROM gen_metadata;').get();
+    const structural = sRow ? { count: Number(sRow.cnt) || 0, maxIdx: Number(sRow.max_idx) } : null;
+    const rows = db.prepare('SELECT idx, data FROM gen_metadata WHERE idx > ? ORDER BY idx ASC;').all(lastIdx);
+    return { structural, rows, isRaw: true };
+  });
+  if (t1.ok) return t1.value;
+  if (!sqliteBin) throw t1.error || new Error('No SQLite engine available');
   const sql = `SELECT count(*) || '#' || ifnull(max(idx),-1) FROM gen_metadata; SELECT idx, quote(data) FROM gen_metadata WHERE idx > ${lastIdx} ORDER BY idx ASC;`;
   const out = await execSqliteAsync(sqliteBin, [dbPath, sql], { maxBuffer: 128 * 1024 * 1024 });
   const lines = out.split('\n').filter(l => l.trim().length > 0);
@@ -1253,90 +1278,68 @@ async function extractSessionActivity(dbPath, sqliteBin, antigravityDir, cId, pr
     "instr(cast(step_payload as text), 'edit_file') > 0 OR " +
     "instr(cast(step_payload as text), 'write_file') > 0)";
 
+  const buildActivity = (maxStepIdx, useInc, counts, fileChunks) => {
+    const readSet = new Set(useInc ? priorActivity.filesRead : []);
+    const modSet = new Set(useInc ? priorActivity.filesModified : []);
+    parseStepsFiles(fileChunks, readSet, modSet);
+    const base = useInc ? priorActivity : {};
+    return {
+      activityVersion: 2,
+      lastStepIdx: maxStepIdx,
+      userPrompts: (base.userPrompts || 0) + (counts[0] || 0),
+      assistantResponses: (base.assistantResponses || 0) + (counts[1] || 0),
+      totalToolCalls: (base.totalToolCalls || 0) + (counts[2] || 0),
+      executedCommands: (base.executedCommands || 0) + (counts[3] || 0),
+      subagentsInvoked: (base.subagentsInvoked || 0) + (counts[4] || 0),
+      webRequests: (base.webRequests || 0) + (counts[5] || 0),
+      analyzedImages: (base.analyzedImages || 0) + (counts[6] || 0),
+      filesRead: Array.from(readSet),
+      filesReadCount: readSet.size,
+      filesModified: Array.from(modSet),
+      filesModifiedCount: modSet.size
+    };
+  };
+
   const applyStepQuery = async () => {
     // Tier 1: node:sqlite
-    if (shouldUseNodeSqlite()) {
-      let db = null;
-      try {
-        db = openNodeSqliteReadOnly(dbPath);
-        if (db) {
-          const stRow = db.prepare('SELECT ifnull(max(idx), -1) AS max_idx FROM steps;').get();
-          const maxStepIdx = stRow ? Number(stRow.max_idx) : -1;
-
-          // Rebuild guard: if MAX(idx) < prior.lastStepIdx, fall back to full scan
-          const useInc = canIncremental && maxStepIdx >= priorActivity.lastStepIdx;
-          if (useInc && maxStepIdx === priorActivity.lastStepIdx) {
-            return { ...priorActivity, filesRead: [...priorActivity.filesRead], filesModified: [...priorActivity.filesModified] };
-          }
-
-          const whereClause = useInc ? `WHERE idx > ${priorActivity.lastStepIdx}` : '';
-          const cRow = db.prepare(`SELECT ${countSelect} FROM steps ${whereClause};`).get() || {};
-          const fRows = db.prepare(`SELECT cast(step_payload as text) AS txt FROM steps WHERE ${useInc ? `idx > ${priorActivity.lastStepIdx} AND ` : ''}${filesWhere};`).all();
-
-          const readSet = new Set(useInc ? priorActivity.filesRead : []);
-          const modSet = new Set(useInc ? priorActivity.filesModified : []);
-          parseStepsFiles(fRows.map((r) => r.txt), readSet, modSet);
-
-          return {
-            activityVersion: 2,
-            lastStepIdx: maxStepIdx,
-            userPrompts: (useInc ? priorActivity.userPrompts : 0) + (Number(cRow.user_prompts) || 0),
-            assistantResponses: (useInc ? priorActivity.assistantResponses : 0) + (Number(cRow.assistant_responses) || 0),
-            totalToolCalls: (useInc ? priorActivity.totalToolCalls : 0) + (Number(cRow.total_tool_calls) || 0),
-            executedCommands: (useInc ? priorActivity.executedCommands : 0) + (Number(cRow.executed_commands) || 0),
-            subagentsInvoked: (useInc ? priorActivity.subagentsInvoked : 0) + (Number(cRow.subagents_invoked) || 0),
-            webRequests: (useInc ? priorActivity.webRequests : 0) + (Number(cRow.web_requests) || 0),
-            analyzedImages: (useInc ? priorActivity.analyzedImages : 0) + (Number(cRow.analyzed_images) || 0),
-            filesRead: Array.from(readSet),
-            filesReadCount: readSet.size,
-            filesModified: Array.from(modSet),
-            filesModifiedCount: modSet.size
-          };
-        }
-      } catch (err) {
-        if (!isNodeSqliteFallbackError(err) || !sqliteBin) {
-          if (!sqliteBin) return null;
-        }
-      } finally {
-        if (db) { try { db.close(); } catch { } }
+    const t1 = withReadOnlySqlite(dbPath, (db) => {
+      const stRow = db.prepare('SELECT ifnull(max(idx), -1) AS max_idx FROM steps;').get();
+      const maxStepIdx = stRow ? Number(stRow.max_idx) : -1;
+      const useInc = canIncremental && maxStepIdx >= priorActivity.lastStepIdx;
+      if (useInc && maxStepIdx === priorActivity.lastStepIdx) {
+        return { ...priorActivity, filesRead: [...priorActivity.filesRead], filesModified: [...priorActivity.filesModified] };
       }
-    }
+      const whereClause = useInc ? `WHERE idx > ${priorActivity.lastStepIdx}` : '';
+      const cRow = db.prepare(`SELECT ${countSelect} FROM steps ${whereClause};`).get() || {};
+      const fRows = db.prepare(`SELECT cast(step_payload as text) AS txt FROM steps WHERE ${useInc ? `idx > ${priorActivity.lastStepIdx} AND ` : ''}${filesWhere};`).all();
+      const counts = [
+        Number(cRow.user_prompts) || 0,
+        Number(cRow.assistant_responses) || 0,
+        Number(cRow.total_tool_calls) || 0,
+        Number(cRow.executed_commands) || 0,
+        Number(cRow.subagents_invoked) || 0,
+        Number(cRow.web_requests) || 0,
+        Number(cRow.analyzed_images) || 0
+      ];
+      return buildActivity(maxStepIdx, useInc, counts, fRows.map((r) => r.txt));
+    });
+    if (t1.ok) return t1.value;
+    if (!sqliteBin) return null;
 
     // Tier 2: async sqlite3 CLI
-    if (!sqliteBin) return null;
     const maxOut = (await execSqliteAsync(sqliteBin, [dbPath, "SELECT ifnull(max(idx), -1) FROM steps;"], { timeout: 5000 })).trim();
     const maxStepIdx = Number.isFinite(parseInt(maxOut, 10)) ? parseInt(maxOut, 10) : -1;
     const useInc = canIncremental && maxStepIdx >= priorActivity.lastStepIdx;
     if (useInc && maxStepIdx === priorActivity.lastStepIdx) {
       return { ...priorActivity, filesRead: [...priorActivity.filesRead], filesModified: [...priorActivity.filesModified] };
     }
-
     const whereClause = useInc ? `WHERE idx > ${priorActivity.lastStepIdx}` : '';
-    const qCounts = `SELECT count(CASE WHEN step_type = 14 THEN 1 END), count(CASE WHEN step_type = 15 THEN 1 END), count(CASE WHEN step_type = 132 THEN 1 END), count(CASE WHEN step_type = 15 AND instr(cast(step_payload as text), 'run_command') > 0 THEN 1 END), count(CASE WHEN step_type = 15 AND instr(cast(step_payload as text), 'invoke_subagent') > 0 THEN 1 END), count(CASE WHEN step_type = 15 AND (instr(cast(step_payload as text), 'read_url_content') > 0 OR instr(cast(step_payload as text), 'search_web') > 0) THEN 1 END), count(CASE WHEN instr(cast(step_payload as text), 'image/') > 0 OR instr(cast(step_payload as text), 'browser_screenshot') > 0 THEN 1 END) FROM steps ${whereClause};`;
+    const qCounts = `SELECT ${countSelect} FROM steps ${whereClause};`;
     const outCounts = (await execSqliteAsync(sqliteBin, [dbPath, qCounts], { timeout: 5000 })).trim();
     const parts = outCounts ? outCounts.split('|').map(n => parseInt(n, 10) || 0) : [];
-
     const qFiles = `SELECT cast(step_payload as text) FROM steps WHERE ${useInc ? `idx > ${priorActivity.lastStepIdx} AND ` : ''}${filesWhere};`;
     const outFiles = await execSqliteAsync(sqliteBin, [dbPath, qFiles], { maxBuffer: 50 * 1024 * 1024, timeout: 5000 });
-    const readSet = new Set(useInc ? priorActivity.filesRead : []);
-    const modSet = new Set(useInc ? priorActivity.filesModified : []);
-    parseStepsFiles(outFiles.split('\n'), readSet, modSet);
-
-    return {
-      activityVersion: 2,
-      lastStepIdx: maxStepIdx,
-      userPrompts: (useInc ? priorActivity.userPrompts : 0) + (parts[0] || 0),
-      assistantResponses: (useInc ? priorActivity.assistantResponses : 0) + (parts[1] || 0),
-      totalToolCalls: (useInc ? priorActivity.totalToolCalls : 0) + (parts[2] || 0),
-      executedCommands: (useInc ? priorActivity.executedCommands : 0) + (parts[3] || 0),
-      subagentsInvoked: (useInc ? priorActivity.subagentsInvoked : 0) + (parts[4] || 0),
-      webRequests: (useInc ? priorActivity.webRequests : 0) + (parts[5] || 0),
-      analyzedImages: (useInc ? priorActivity.analyzedImages : 0) + (parts[6] || 0),
-      filesRead: Array.from(readSet),
-      filesReadCount: readSet.size,
-      filesModified: Array.from(modSet),
-      filesModifiedCount: modSet.size
-    };
+    return buildActivity(maxStepIdx, useInc, parts, outFiles.split('\n'));
   };
 
   try {
@@ -1390,6 +1393,7 @@ async function analyzeConversation(dbPath, sqliteBin, prior, antigravityDir, cId
 
   let rows = [];
   let isRaw = false;
+  let tsMap = new Map();
 
   if (incremental) {
     let res;
@@ -1404,22 +1408,19 @@ async function analyzeConversation(dbPath, sqliteBin, prior, antigravityDir, cId
     }
     rows = res.rows;
     isRaw = Boolean(res.isRaw);
+    if (rows.length > 0) {
+      const sinceStepIdx = (prior && typeof prior.lastTurnStepIdx === 'number' && prior.lastTurnStepIdx > 0) ? (prior.lastTurnStepIdx - 1) : -1;
+      tsMap = await fetchTurnTimestamps(dbPath, sqliteBin, sinceStepIdx);
+    }
   } else {
+    const t1 = withReadOnlySqlite(dbPath, (db) => db.prepare('SELECT idx, data FROM gen_metadata ORDER BY idx ASC;').all());
     let loaded = false;
-    if (shouldUseNodeSqlite()) {
-      let db = null;
-      try {
-        db = openNodeSqliteReadOnly(dbPath);
-        if (db) {
-          rows = db.prepare('SELECT idx, data FROM gen_metadata ORDER BY idx ASC;').all();
-          isRaw = true;
-          loaded = true;
-        }
-      } catch (err) {
-        if (!isNodeSqliteFallbackError(err)) return null;
-      } finally {
-        if (db) { try { db.close(); } catch { } }
-      }
+    if (t1.ok) {
+      rows = t1.value;
+      isRaw = true;
+      loaded = true;
+    } else if (!t1.fallback) {
+      return null;
     }
 
     if (!loaded) {
@@ -1433,6 +1434,7 @@ async function analyzeConversation(dbPath, sqliteBin, prior, antigravityDir, cId
       }
     }
     if (rows.length === 0) return null;
+    tsMap = await fetchTurnTimestamps(dbPath, sqliteBin, -1);
   }
 
   if (rows.length === 0) {
@@ -1468,6 +1470,7 @@ async function analyzeConversation(dbPath, sqliteBin, prior, antigravityDir, cId
   let totalRows = (incremental ? prior.totalRows : 0) + rows.length;
   let lastIdx = incremental ? prior.lastIdx : -1;
   let lastKeptIdx = incremental ? prior.lastKeptIdx : -1;
+  let lastTurnStepIdx = incremental && typeof prior.lastTurnStepIdx === 'number' ? prior.lastTurnStepIdx : -1;
   // Seed from the raw running peaks, not the derived values: the derived peak also folds in the
   // newest turn, which would make it "sticky" across an incremental pass but not across a full one.
   let peakContextSeen = incremental ? (prior.peakContextSeen || 0) : 0;
@@ -1476,6 +1479,7 @@ async function analyzeConversation(dbPath, sqliteBin, prior, antigravityDir, cId
   let contextBreakdown = incremental && Array.isArray(prior.contextBreakdown) ? prior.contextBreakdown : null;
 
   const contextTimeline = incremental ? prior.contextTimeline.slice() : [];
+  const orderedTs = [...tsMap.entries()].sort((a, b) => a[0] - b[0]);
 
   for (let rowNo = 0; rowNo < rows.length; rowNo++) {
     let idx;
@@ -1516,6 +1520,22 @@ async function analyzeConversation(dbPath, sqliteBin, prior, antigravityDir, cId
     const streamMs = decodeDurationMs(t1.val.find(f => f.tag === 12));
     const f14 = t1.val.find(f => f.tag === 14);
     const retryCount = (f14 && typeof f14.val === 'number' && Number.isFinite(f14.val)) ? f14.val : 0;
+
+    // Turn timestamp: gen Tag 20 key "last_step_index" + 1 = planner step idx -> steps.metadata ts.
+    let lastStepIdx = null;
+    for (const f of t1.val) {
+      if (f.tag === 20 && f.type === 'message' && Array.isArray(f.val)) {
+        const kf = f.val.find(x => x.tag === 1 && x.type === 'string');
+        const vf = f.val.find(x => x.tag === 2 && x.type === 'string');
+        if (kf && vf && kf.val === 'last_step_index') {
+          const n = parseInt(vf.val, 10);
+          if (Number.isFinite(n)) lastStepIdx = n;
+        }
+      }
+    }
+    let rowTsMs = lastStepIdx !== null ? (tsMap.get(lastStepIdx + 1) || null) : null;
+    if (rowTsMs !== null && lastStepIdx !== null && (lastStepIdx + 1) > lastTurnStepIdx) lastTurnStepIdx = lastStepIdx + 1;
+    if (rowTsMs === null && !incremental && orderedTs[rowNo]) rowTsMs = orderedTs[rowNo][1];
 
     const t4 = t1.val.find(f => f.tag === 4);
     if (!t4 || t4.type !== 'message') continue;
@@ -1610,6 +1630,7 @@ async function analyzeConversation(dbPath, sqliteBin, prior, antigravityDir, cId
     lastTurn = {
       turn: idx + 1,
       modelName: rowModel,
+      tsMs: rowTsMs,
       totalInput,
       context: effectiveContext,
       cached,
@@ -1633,6 +1654,7 @@ async function analyzeConversation(dbPath, sqliteBin, prior, antigravityDir, cId
       idx,
       turn: turnNumber,
       modelName: rowModel,
+      tsMs: rowTsMs,
       input: effectiveContext,
       totalInput,
       cached,
@@ -1725,11 +1747,11 @@ async function analyzeConversation(dbPath, sqliteBin, prior, antigravityDir, cId
     const tMs = typeof item.ttftMs === 'number' ? item.ttftMs : null;
     const sMs = typeof item.streamMs === 'number' ? item.streamMs : null;
     const retries = item.retryCount || 0;
-    if (tMs !== null && tMs >= 0 && retries === 0) {
+    if (tMs !== null && tMs >= 0 && retries === 0 && !item.isCompacted) {
       ttftVals.push(tMs);
     }
     const totalMs = (tMs || 0) + (sMs || 0);
-    if (totalMs >= 500 && (item.output || 0) >= 50 && retries === 0 && !item.isCompacted) {
+    if (tMs !== null && totalMs >= 500 && (item.output || 0) >= 50 && retries === 0 && !item.isCompacted) {
       effOutSum += item.output;
       effSecSum += totalMs / 1000;
     }
@@ -1749,6 +1771,7 @@ async function analyzeConversation(dbPath, sqliteBin, prior, antigravityDir, cId
     // Incremental-analysis state: carried into the next refresh so only new turns are read.
     lastIdx,
     lastKeptIdx,
+    lastTurnStepIdx,
     prevContext,
     firstContext,
     totalRows,
@@ -2084,6 +2107,7 @@ function withLatestTimeline(stats) {
     idx: stats.lastIdx,
     turn: last.turn,
     modelName: last.modelName || stats.modelName,
+    tsMs: last.tsMs || null,
     input: last.context != null ? last.context : last.totalInput,
     totalInput: last.totalInput,
     cached: last.cached,
@@ -2151,17 +2175,11 @@ function enrichSessionAnalytics(stats, mtimeMs) {
   const dailyBuckets = {};
   const lineageMap = new Map();
   const misses = [];
-  const hogs = [];
-  const survival = { '1-5': 0, '6-15': 0, '16-30': 0, '31+': 0 };
-  let streak = 0;
-
-  const flushStreak = () => {
-    if (streak <= 0) return;
-    if (streak <= 5) survival['1-5']++;
-    else if (streak <= 15) survival['6-15']++;
-    else if (streak <= 30) survival['16-30']++;
-    else survival['31+']++;
-    streak = 0;
+  const turnTs = (x) => {
+    if (!x) return null;
+    if (typeof x.tsMs === 'number' && x.tsMs > 0) return x.tsMs;
+    if (typeof x.ts === 'string') { const p = Date.parse(x.ts); return Number.isFinite(p) ? p : null; }
+    return null;
   };
 
   for (let i = 0; i < tl.length; i++) {
@@ -2186,8 +2204,9 @@ function enrichSessionAnalytics(stats, mtimeMs) {
       writePremium += (fresh * (rates.writePerM - rates.freshPerM)) / 1e6;
     }
 
-    // Daily Buckets
-    const dayKey = (t.ts && typeof t.ts === 'string') ? t.ts.slice(0, 10) : defaultDate;
+    // Daily Buckets (local calendar date of the turn; mtime fallback when ts unknown)
+    const tTs = turnTs(t);
+    const dayKey = tTs !== null ? toLocalDateKey(tTs) : defaultDate;
     if (!dailyBuckets[dayKey]) dailyBuckets[dayKey] = { fresh: 0, cached: 0, output: 0, calls: 0 };
     dailyBuckets[dayKey].fresh += fresh;
     dailyBuckets[dayKey].cached += cached;
@@ -2226,29 +2245,48 @@ function enrichSessionAnalytics(stats, mtimeMs) {
       lin.warmCached += cached;
     }
 
-    if (cached > 0 && cached >= fresh) {
-      streak++;
-    } else {
-      flushStreak();
+    const prevCached = prev ? (prev.cached || 0) : 0;
+    const isFullMiss = i > 0 && !t.isCompacted && fresh > 2000 && (
+      cached === 0 ||
+      (isModelSwitch && cached < fresh) ||
+      (cached < fresh && cached < prevCached)
+    );
+    const isPartialDip = i > 0 && !t.isCompacted && cached > 0 && prevCached > 10000 && cached < (prevCached - 10000) && fresh > 2000;
+    if (isFullMiss || isPartialDip) {
       if (i > 0 && fresh > 2000) {
-        let reason = 'TTL / Cache Expiry';
-        if (isModelSwitch) reason = 'Model Switch';
-        else if (t.isCompacted) reason = 'Compaction / Rewind';
-        else if (prev && ctx > (prev.input || 0) + 8000) reason = 'Context / Tool Injection';
-        misses.push({ turn: t.turn || (i + 1), wastedTokens: fresh, reason });
+        const prevTs = turnTs(prev);
+        const idleGapSec = (tTs !== null && prevTs !== null && tTs >= prevTs) ? Math.round((tTs - prevTs) / 1000) : null;
+        // Empirical Gemini implicit cache drops sharply past ~15m (26% warm at 15-30m, 7% at 30m+);
+        // 0.8 * 1200s = 16m flags clearly cold pauses as Likely TTL Expiry without over-calling 5-15m turns.
+        const ttlThreshold = rates.ttlSec > 0 ? rates.ttlSec : 1200;
+        const isIdleExpiry = idleGapSec !== null && idleGapSec >= ttlThreshold * 0.8;
+        let reason;
+        let confidence = 'n/a';
+        if (isModelSwitch) {
+          reason = 'Model Switch';
+        } else if (isIdleExpiry) {
+          reason = 'TTL / Cache Expiry';
+          confidence = (idleGapSec >= ttlThreshold && rates.ttlSec > 0) ? 'expired' : 'likely';
+        } else if (isPartialDip) {
+          reason = 'Partial Cache Drop';
+        } else if (prev && ctx > (prev.input || 0) + 8000) {
+          reason = 'Context / Tool Injection';
+        } else if (idleGapSec === null) {
+          reason = 'TTL / Cache Expiry';
+          confidence = 'unknown';
+        } else if (cached === 0 && prevCached === 0) {
+          reason = 'Still Cold';
+        } else {
+          reason = 'Upstream / Unknown';
+          confidence = 'unknown';
+        }
+        const prevIn = prev ? (prev.fresh || 0) + (prev.cached || 0) : 0;
+        const hitRateDrop = (prev && prevIn > 0 && input > 0) ? Number((((prev.cached || 0) / prevIn) * 100 - (cached / input) * 100).toFixed(1)) : null;
+        const wastedCost = (fresh * Math.max(0, freshRate - rates.cachedPerM)) / 1e6;
+        misses.push({ turn: t.turn || (i + 1), wastedTokens: fresh, wastedCost: Number(wastedCost.toFixed(4)), reason, tsMs: tTs, idleGapSec, ttlSec: rates.ttlSec || 0, confidence, hitRateDrop });
       }
     }
-
-    if (fresh > 0) {
-      hogs.push({
-        turn: t.turn || (i + 1),
-        tokens: fresh,
-        totalContext: ctx,
-        label: i === 0 ? 'Cold Start / Base Context' : (t.isCompacted ? 'Post-Compaction Rebuild' : 'Turn Payload / Tool Output')
-      });
-    }
   }
-  flushStreak();
 
   // Fallback if timeline was empty (e.g. stripped or 0-turn)
   if (tl.length === 0 && (stats.totalInput > 0 || stats.totalOutput > 0)) {
@@ -2303,7 +2341,6 @@ function enrichSessionAnalytics(stats, mtimeMs) {
   }
 
   misses.sort((a, b) => b.wastedTokens - a.wastedTokens);
-  hogs.sort((a, b) => b.tokens - a.tokens);
 
   const modelLineages = Array.from(lineageMap.values()).map((l) => ({
     modelName: l.modelName,
@@ -2353,6 +2390,93 @@ function enrichSessionAnalytics(stats, mtimeMs) {
   const netCacheSaved = Math.max(0, readSavings - writePremium);
   const warmCacheRate = effWarmIn > 0 ? ((effWarmCached / effWarmIn) * 100).toFixed(1) : (stats.cacheVolumeRate || '0.0');
 
+  // Session totals over ALL misses (the capped row list below is only for display).
+  const cacheMissTotals = { count: misses.length, wastedTokens: 0, wastedCost: 0, byReason: {} };
+  for (const m of misses) {
+    cacheMissTotals.wastedTokens += m.wastedTokens || 0;
+    cacheMissTotals.wastedCost += m.wastedCost || 0;
+    const r = m.reason || 'Other';
+    if (!cacheMissTotals.byReason[r]) cacheMissTotals.byReason[r] = { tokens: 0, count: 0 };
+    cacheMissTotals.byReason[r].tokens += m.wastedTokens || 0;
+    cacheMissTotals.byReason[r].count += 1;
+  }
+  cacheMissTotals.wastedCost = Number(cacheMissTotals.wastedCost.toFixed(4));
+
+  // Post-compaction summary (breaks strictly after the last compaction turn).
+  let lastCompactTurn = null;
+  for (let i = tl.length - 1; i >= 0; i--) {
+    if (tl[i] && tl[i].isCompacted) { lastCompactTurn = tl[i].turn || (i + 1); break; }
+  }
+  const postMisses = lastCompactTurn === null ? misses : misses.filter(m => (m.turn || 0) > lastCompactTurn);
+  const postByReason = {};
+  let postWastedCost = 0;
+  let postWastedTokens = 0;
+  for (const m of postMisses) {
+    postWastedCost += m.wastedCost || 0;
+    postWastedTokens += m.wastedTokens || 0;
+    postByReason[m.reason || 'Other'] = (postByReason[m.reason || 'Other'] || 0) + (m.wastedTokens || 0);
+  }
+  const postCompactionMisses = {
+    count: postMisses.length,
+    wastedTokens: postWastedTokens,
+    wastedCost: Number(postWastedCost.toFixed(4)),
+    topReason: Object.entries(postByReason).sort((a, b) => b[1] - a[1])[0]?.[0] || null,
+    sinceTurn: lastCompactTurn
+  };
+
+  // Empirical cache-survival bins: hit% vs idle gap between consecutive turns.
+  // Compactions and model switches are excluded (counted honestly in `excluded`).
+  const binLabels = ['0-1m', '1-2m', '2-3m', '3-5m', '5-10m', '10-15m', '15-30m', '30m+'];
+  const binEdges = [60, 120, 180, 300, 600, 900, 1800];
+  const sBins = binLabels.map(label => ({ label, hits: 0, total: 0, hitPct: null }));
+  let sExcluded = 0;
+  for (let i = 1; i < tl.length; i++) {
+    const cur = tl[i];
+    const prev = tl[i - 1];
+    const cTs = turnTs(cur);
+    const pTs = turnTs(prev);
+    if (cTs === null || pTs === null) continue;
+    const cm = cur.modelName || stats.modelName || '';
+    const pm = prev.modelName || stats.modelName || '';
+    if (cur.isCompacted || cm !== pm) { sExcluded++; continue; }
+    const gap = (cTs - pTs) / 1000;
+    if (gap < 0) continue;
+    let bi = binEdges.findIndex(e => gap < e);
+    if (bi === -1) bi = binLabels.length - 1;
+    const inp = (cur.fresh || 0) + (cur.cached || 0);
+    const prevCached = prev.cached || 0;
+    const curCached = cur.cached || 0;
+    const hit = inp > 0 && ((curCached / inp) >= 0.5 || (prevCached > 0 && curCached >= prevCached * 0.9));
+    sBins[bi].total++;
+    if (hit) sBins[bi].hits++;
+  }
+  for (const b of sBins) b.hitPct = b.total > 0 ? Math.round((b.hits / b.total) * 100) : null;
+  const lastTl = tl.length ? tl[tl.length - 1] : null;
+  const lastTs = turnTs(lastTl);
+  const lastIn = lastTl ? (lastTl.fresh || 0) + (lastTl.cached || 0) : 0;
+  const cacheSurvivalCurve = (lastTs !== null || sBins.some(b => b.total > 0)) ? {
+    bins: sBins,
+    calls: sBins.reduce((a, b) => a + b.total, 0),
+    excluded: sExcluded,
+    lastTurnTsMs: lastTs,
+    nowGapSec: lastTs !== null ? Math.max(0, Math.round((Date.now() - lastTs) / 1000)) : null,
+    nowWarmPct: lastIn > 0 ? Math.round(((lastTl.cached || 0) / lastIn) * 100) : null
+  } : null;
+
+  // Keep the union of the 12 largest and 16 most recent breaks (deduped by turn)
+  // so both the UI's "Recent" and "Largest" views are accurate on long chats.
+  const recentMisses = misses.slice().sort((a, b) => (b.turn || 0) - (a.turn || 0)).slice(0, 16);
+  const largestMisses = misses.slice().sort((a, b) => (b.wastedTokens || 0) - (a.wastedTokens || 0)).slice(0, 12);
+  const missSeen = new Set();
+  const keptMisses = [];
+  for (const m of largestMisses.concat(recentMisses)) {
+    if (!missSeen.has(m.turn)) {
+      missSeen.add(m.turn);
+      keptMisses.push(m);
+    }
+  }
+  keptMisses.sort((a, b) => (b.wastedTokens || 0) - (a.wastedTokens || 0));
+
   return {
     ...stats,
     warmCacheRate,
@@ -2366,9 +2490,10 @@ function enrichSessionAnalytics(stats, mtimeMs) {
     netCacheSaved: Number(netCacheSaved.toFixed(4)),
     dailyBuckets,
     modelLineages,
-    cacheSurvival: survival,
-    cacheMissForensics: misses.slice(0, 12),
-    contextHogs: hogs.slice(0, 8)
+    cacheMissTotals,
+    postCompactionMisses,
+    cacheSurvivalCurve,
+    cacheMissForensics: keptMisses
   };
 }
 
@@ -2499,6 +2624,9 @@ function analyzeTranscriptJsonl(transcriptPath, prior, antigravityDir, cId) {
     if (entry.model || entry.modelName) modelName = entry.model || entry.modelName;
 
     const usage = entry.usage || entry.tokenUsage || entry.genMetadata?.usage || null;
+    const tsRaw = entry.created_at || entry.createdAt || null;
+    const parsedEntryTs = tsRaw ? Date.parse(tsRaw) : NaN;
+    const entryTsMs = Number.isFinite(parsedEntryTs) ? parsedEntryTs : null;
     if (usage && typeof usage === 'object') {
       const fresh = Number(usage.inputTokens ?? usage.input_tokens ?? usage.nonCachedInputTokens ?? 0) || 0;
       const cached = Number(usage.cacheReadInputTokens ?? usage.cache_read_input_tokens ?? usage.cachedTokens ?? usage.cached ?? 0) || 0;
@@ -2523,6 +2651,7 @@ function analyzeTranscriptJsonl(transcriptPath, prior, antigravityDir, cId) {
         lastTurn = {
           turn: calls,
           modelName,
+          tsMs: entryTsMs,
           totalInput,
           context: totalInput,
           cached,
@@ -2540,6 +2669,7 @@ function analyzeTranscriptJsonl(transcriptPath, prior, antigravityDir, cId) {
           idx: calls - 1,
           turn: calls,
           modelName,
+          tsMs: entryTsMs,
           input: totalInput,
           totalInput,
           cached,
@@ -2866,14 +2996,12 @@ async function readAllTelemetry(options = {}) {
     if (cacheEntry && cacheEntry.stats && enrichedStats && enrichedStats.warmCacheRate !== undefined) {
       cacheEntry.stats.warmCacheRate = enrichedStats.warmCacheRate;
     }
-    const gitCommitsBehind = getGitCommitsBehind(summary.workspacePaths, mtimeMs);
     const convItem = {
       ...summary,
       isOrphan,
       storageBytes,
       storageMB: (storageBytes / (1024 * 1024)).toFixed(1),
       mtimeMs,
-      gitCommitsBehind,
       source: root.id,
       rootDir: root.antigravityDir,
       stats: enrichedStats
@@ -2916,51 +3044,6 @@ async function readAllTelemetry(options = {}) {
     partialScan,
     quota
   };
-}
-
-const gitDriftCache = new Map();
-
-function getGitCommitsBehind(workspacePaths, sessionMtimeMs) {
-  if (!Array.isArray(workspacePaths) || workspacePaths.length === 0 || !sessionMtimeMs) return 0;
-  for (const wsPath of workspacePaths) {
-    if (!wsPath || typeof wsPath !== 'string') continue;
-    const logPath = path.join(wsPath, '.git', 'logs', 'HEAD');
-    try {
-      const stat = fs.statSync(logPath);
-      const cached = gitDriftCache.get(logPath);
-      let commitTimes = null;
-      if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) {
-        commitTimes = cached.commitTimes;
-      } else {
-        const tailBytes = Math.min(stat.size, 64 * 1024);
-        const fd = fs.openSync(logPath, 'r');
-        const buf = Buffer.alloc(tailBytes);
-        try {
-          fs.readSync(fd, buf, 0, tailBytes, stat.size - tailBytes);
-        } finally {
-          fs.closeSync(fd);
-        }
-        const times = [];
-        for (const line of buf.toString('utf8').split('\n')) {
-          const m = line.match(/\s(\d{10})\s[+-]\d{4}\t/);
-          if (m && !line.includes('\tcheckout:')) {
-            times.push(Number(m[1]) * 1000);
-          }
-        }
-        commitTimes = times;
-        gitDriftCache.set(logPath, { mtimeMs: stat.mtimeMs, size: stat.size, commitTimes });
-      }
-      if (commitTimes && commitTimes.length > 0 && commitTimes[commitTimes.length - 1] > sessionMtimeMs + 5000) {
-        let count = 0;
-        for (let i = commitTimes.length - 1; i >= 0; i--) {
-          if (commitTimes[i] > sessionMtimeMs + 5000) count++;
-          else break;
-        }
-        return count;
-      }
-    } catch { /* non-git workspace */ }
-  }
-  return 0;
 }
 
 async function resolveQuotaData() {
@@ -3013,6 +3096,8 @@ module.exports = {
   // exposed for tooling / self-check scripts
   analyzeConversation,
   parseProto,
+  decodeStepTimestampMs,
+  fetchTurnTimestamps,
   validateConversationId,
   clearAnalysisCache,
   recyclePaths,

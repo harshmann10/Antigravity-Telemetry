@@ -97,9 +97,18 @@ body {
     gap: 0.5rem;
 }
 
+.breaks-list-scroll {
+    max-height: 14rem;
+    overflow-y: auto;
+}
+
 @container pane (min-width: 640px) {
     .pane-wide-2col {
         grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .breaks-col-match {
+        display: flex;
+        flex-direction: column;
     }
 }
 
@@ -138,7 +147,7 @@ details.ag-accordion[open] > summary .ag-chev {
 details.ag-accordion:not([open]) {
     align-self: start;
 }
-details.ag-accordion[open] {
+details.ag-accordion[open]:not(.hidden) {
     display: flex;
     flex-direction: column;
 }
@@ -157,11 +166,6 @@ details.ag-accordion[open] {
     .hover\:border-color:hover {
         border-color: var(--ag-border);
     }
-}
-
-.py-0\.2 {
-    padding-top: 0.05rem;
-    padding-bottom: 0.05rem;
 }
 
 select {
@@ -184,4 +188,19 @@ select:hover {
 [data-theme="light"] select {
     color-scheme: light;
     background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 20 20'%3E%3Cpath stroke='%234b5563' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.75' d='M6 8l4 4 4-4'/%3E%3C/svg%3E");
+}
+
+/* Privacy shield: blur identifying text for screenshots / bug reports. */
+.privacy-shield #chatTitle,
+.privacy-shield #chatSelect,
+.privacy-shield #workspaceSelect,
+.privacy-shield #chatMeta,
+.privacy-shield #chatWorkspaceVal,
+.privacy-shield #subagentBreadcrumb,
+.privacy-shield .file-item-clickable,
+.privacy-shield #subagentsList,
+.privacy-shield #convList,
+.privacy-shield #analyticsRankings {
+    filter: blur(5px);
+    transition: filter 0.15s ease;
 }

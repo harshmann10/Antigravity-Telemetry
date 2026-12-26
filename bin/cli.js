@@ -546,8 +546,10 @@ function resolveWorkingCeiling(modelName, rawLimit, activeChat = null) {
  */
 function formatStatusline(stdinData = null, diskTelemetry = null, options = {}) {
   try {
+    const termWidth = Number((stdinData && stdinData.terminal_width) || (process.stdout && process.stdout.columns) || 0);
+    const narrowPane = termWidth > 0 && termWidth < 72;
     const showModel = options.showModel === true; // Default false (avoids duplicating model when stacked)
-    const showHeadroom = options.showHeadroom !== false; // Default true (adds remaining tokens before compaction)
+    const showHeadroom = !narrowPane && options.showHeadroom !== false; // Default true (adds remaining tokens before compaction)
     const style = options.style || 'blocks';
     const separator = options.separator || '  ';
 
@@ -708,8 +710,15 @@ function padLine(content, width) {
 /**
  * Formats full Phase 8 Context Health & Operational Footprint report.
  */
+function adaptiveBoxWidth(options = {}) {
+  const stdinW = Number((options && options.stdinWidth) || (options && options.stdinData && options.stdinData.terminal_width) || 0);
+  const cols = Number((process.stdout && process.stdout.columns) || 0);
+  const w = stdinW > 0 ? stdinW : (cols > 0 ? cols : 86);
+  return Math.max(48, Math.min(86, Math.floor(w)));
+}
+
 function formatReport(diskTelemetry, options = {}) {
-  const boxWidth = options.width || 86;
+  const boxWidth = options.width || adaptiveBoxWidth(options);
   const contentWidth = boxWidth - 4; // account for '│ ' and ' │'
 
   const conversations = (diskTelemetry && diskTelemetry.conversations) || [];
@@ -746,10 +755,9 @@ function formatReport(diskTelemetry, options = {}) {
   const imagesCount = act.analyzedImages ?? act.imagesAnalyzed ?? 0;
   const imagesTok = act.imagesTokens || 0;
 
-  // Intelligence & Cache
-  const hitRate = active.cacheHitRate != null ? active.cacheHitRate : '0.0';
-  const hitRateNum = parseFloat(hitRate) || 0;
-  const speedup = hitRateNum > 0 ? (1 / Math.max(0.05, (1 - (hitRateNum / 100) * 0.85))).toFixed(1) : '1.0';
+  // Intelligence & Cache (prefer token-volume warm/cache rate to match dashboard & statusline)
+  const hitRate = active.warmCacheRate ?? active.cacheVolumeRate ?? active.cacheHitRate ?? '0.0';
+  const cacheLabel = (active.warmCacheRate != null || active.cacheVolumeRate != null) ? 'cached' : 'hit rate';
   const compactionsCount = active.compactionsCount || 0;
   const compactedAmount = active.compactedAmount || 0;
   const lastTurnNum = active.lastTurn ? (active.lastTurn.turn ?? active.lastTurn.turnIndex ?? active.calls ?? '--') : (active.calls || '--');
@@ -786,7 +794,9 @@ function formatReport(diskTelemetry, options = {}) {
   lines.push(borderTop(`Context Health & Headroom (${active.title || 'Active Session'})`));
 
   // Section 1: Context Health Meter
-  const bar = formatProgressBar(usedPct, 36, 'shaded');
+  const narrowBox = boxWidth < 72;
+  const barWidth = narrowBox ? Math.max(12, Math.min(24, boxWidth - 26)) : 36;
+  const bar = formatProgressBar(usedPct, barWidth, 'shaded');
   const pctStr = `${usedPct.toFixed(1)}% (${usedTokens.toLocaleString()} / ${formatTok(ceilingTokens)} tok)`;
   lines.push(row(`${bar}  ${color.bold(pctStr)}`));
 
@@ -812,24 +822,43 @@ function formatReport(diskTelemetry, options = {}) {
   const tokSuffix = (tok) => (tok > 0 ? ' (' + formatTok(tok) + ' tok)' : '');
   const repStr = `💬 Assistant Replies: ${color.purple(repliesCount + tokSuffix(repliesTok))}`;
   const filesStr = `📂 Files in Memory: ${color.cyan(filesReadCount + tokSuffix(filesReadTok))}`;
-  lines.push(row(`${padLine(repStr, 40)} ${filesStr}`));
-
   const cmdStr = `💻 Commands Executed: ${color.emerald(commandsCount + tokSuffix(commandsTok))}`;
   const imgStr = `🖼️  Images Analyzed: ${color.amber(imagesCount + tokSuffix(imagesTok))}`;
-  lines.push(row(`${padLine(cmdStr, 40)} ${imgStr}`));
+  if (narrowBox) {
+    lines.push(row(repStr));
+    lines.push(row(filesStr));
+    lines.push(row(cmdStr));
+    lines.push(row(imgStr));
+  } else {
+    lines.push(row(`${padLine(repStr, 40)} ${filesStr}`));
+    lines.push(row(`${padLine(cmdStr, 40)} ${imgStr}`));
+  }
 
   // Section 3: Intelligence & Cache
-  lines.push(borderMid('Turn Dynamics & Prompt Cache Acceleration'));
-  const speedupStr = hitRateNum > 0 ? color.emerald(`~${speedup}x faster`) : color.zinc('1.0x');
-  const cacheStr = `⚡ Cache: ${color.cyan(hitRate + '% hit rate')} (${speedupStr})`;
+  lines.push(borderMid('Turn Dynamics & Prompt Cache'));
+  const cacheStr = `⚡ Cache: ${color.cyan(hitRate + '% ' + cacheLabel)}`;
   const turnStr = `Last Turn: ${color.bold('#' + lastTurnNum)} (${color.zinc('+' + formatTok(lastFresh) + ' fresh')})`;
-  lines.push(row(`${padLine(cacheStr, 42)} ${turnStr}`));
-
   const sign = netGrowth >= 0 ? '+' : '';
   const netGrowthColor = netGrowth >= 0 ? color.sky : color.emerald;
   const netStr = `📈 Net Growth: ${netGrowthColor(sign + formatTok(netGrowth) + ' tok')}`;
   const peakStr = `Peak Context: ${color.bold(formatTok(active.peakContext || 0))} (${peakPct}%)`;
-  lines.push(row(`${padLine(netStr, 42)} ${peakStr}`));
+  if (narrowBox) {
+    lines.push(row(cacheStr));
+    lines.push(row(turnStr));
+    lines.push(row(netStr));
+    lines.push(row(peakStr));
+  } else {
+    lines.push(row(`${padLine(cacheStr, 42)} ${turnStr}`));
+    lines.push(row(`${padLine(netStr, 42)} ${peakStr}`));
+  }
+
+  const effTpsVal = active.effTps != null ? active.effTps : null;
+  const p50Val = active.p50TtftMs != null ? active.p50TtftMs : null;
+  if (effTpsVal != null || p50Val != null) {
+    const speedStr2 = effTpsVal != null ? `Speed: ${color.cyan(effTpsVal + ' tok/s')}` : '';
+    const ttftStr2 = p50Val != null ? `TTFT p50: ${color.cyan(p50Val >= 1000 ? (p50Val / 1000).toFixed(2) + 's' : Math.round(p50Val) + 'ms')}` : '';
+    lines.push(row(speedStr2 && ttftStr2 ? `${speedStr2}   • ${ttftStr2}` : (speedStr2 || ttftStr2)));
+  }
 
   // Section 4: Subagent Hierarchy & Utilization (Inspired by agy-usage-hud)
   if (subagents && subagents.length > 0) {
@@ -861,7 +890,7 @@ function formatReport(diskTelemetry, options = {}) {
  * and multi-session activity table (distinct from Mode 2's one-shot report).
  */
 function formatWatchDashboard(diskTelemetry, options = {}) {
-  const boxWidth = options.width || 86;
+  const boxWidth = options.width || adaptiveBoxWidth(options);
   const contentWidth = boxWidth - 4;
   const baseReport = formatReport(diskTelemetry, { width: boxWidth });
 
@@ -1152,6 +1181,19 @@ process.on('uncaughtException', (err) => {
   process.exit(1);
 });
 
+// Single source of truth for the current version: manifests only, never hardcoded.
+// Falls back package.json -> plugin.json -> neutral '0.0.0' (compares as oldest).
+function getCurrentVersion(pluginRoot) {
+  const root = pluginRoot || path.resolve(__dirname, '..');
+  for (const manifest of ['package.json', 'plugin.json']) {
+    try {
+      const pkg = JSON.parse(fs.readFileSync(path.join(root, manifest), 'utf8'));
+      if (pkg && typeof pkg.version === 'string' && pkg.version) return pkg.version;
+    } catch {}
+  }
+  return '0.0.0';
+}
+
 async function main() {
   const args = process.argv.slice(2);
   const command = args[0] ? args[0].toLowerCase() : '';
@@ -1190,12 +1232,7 @@ ${color.bold('AGY INTEGRATION (~/.gemini/antigravity-cli/settings.json):')}
 
   // 2. Version flag
   if (command === '--version' || command === '-v' || command === 'version') {
-    let version = '1.3.0';
-    try {
-      const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8'));
-      version = pkg.version || version;
-    } catch (e) {}
-    console.log(`antigravity-telemetry v${version}`);
+    console.log(`antigravity-telemetry v${getCurrentVersion()}`);
     process.exit(0);
   }
 
@@ -1253,8 +1290,7 @@ ${color.bold('AGY INTEGRATION (~/.gemini/antigravity-cli/settings.json):')}
       const uc = require('../updateChecker');
       const uCachePath = path.join(os.homedir(), '.gemini', 'antigravity-cli', 'update-check.json');
       const cached = uc.readUpdateCache(uCachePath);
-      const pkg = JSON.parse(fs.readFileSync(path.join(pluginRoot, 'package.json'), 'utf8'));
-      const curVer = (pkg && pkg.version) || '1.3.0';
+      const curVer = getCurrentVersion(pluginRoot);
       if (cached && cached.latestVersion && uc.compareSemver(cached.latestVersion, curVer) > 0) {
         let pName = '';
         try { pName = JSON.parse(fs.readFileSync(path.join(pluginRoot, 'plugin.json'), 'utf8')).name || ''; } catch (_) {}
@@ -1271,8 +1307,7 @@ ${color.bold('AGY INTEGRATION (~/.gemini/antigravity-cli/settings.json):')}
     try {
       const uc = require('../updateChecker');
       const pluginRoot = path.resolve(__dirname, '..');
-      const pkg = JSON.parse(fs.readFileSync(path.join(pluginRoot, 'package.json'), 'utf8'));
-      const curVer = (pkg && pkg.version) || '1.3.0';
+      const curVer = getCurrentVersion(pluginRoot);
       const uCachePath = path.join(os.homedir(), '.gemini', 'antigravity-cli', 'update-check.json');
       await uc.checkForUpdate({ currentVersion: curVer, cachePath: uCachePath, pluginRoot, force: false, timeoutMs: 2500 });
     } catch (_) {}
@@ -1284,11 +1319,7 @@ ${color.bold('AGY INTEGRATION (~/.gemini/antigravity-cli/settings.json):')}
     const checkOnly = args.includes('--check');
     const dryRun = args.includes('--dry-run');
     const pluginRoot = path.resolve(__dirname, '..');
-    let curVer = '1.3.0';
-    try {
-      const pkg = JSON.parse(fs.readFileSync(path.join(pluginRoot, 'package.json'), 'utf8'));
-      curVer = (pkg && pkg.version) || curVer;
-    } catch (_) {}
+    const curVer = getCurrentVersion(pluginRoot);
     try {
       let uc = null;
       try {
@@ -1422,8 +1453,7 @@ ${color.bold('AGY INTEGRATION (~/.gemini/antigravity-cli/settings.json):')}
     try {
       const uc = require('../updateChecker');
       const pluginRoot = path.resolve(__dirname, '..');
-      const pkg = JSON.parse(fs.readFileSync(path.join(pluginRoot, 'package.json'), 'utf8'));
-      const curVer = (pkg && pkg.version) || '1.3.0';
+      const curVer = getCurrentVersion(pluginRoot);
       const uCachePath = path.join(os.homedir(), '.gemini', 'antigravity-cli', 'update-check.json');
       const cached = uc.readUpdateCache(uCachePath);
       if (cached && cached.latestVersion && uc.compareSemver(cached.latestVersion, curVer) > 0) {

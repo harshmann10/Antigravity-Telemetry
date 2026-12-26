@@ -67,17 +67,18 @@ Opens side-by-side in VS Code (`Ctrl + Shift + P` $\rightarrow$ `Antigravity: Op
 
 - **Adaptive `@container pane` Layout**: Uses semantic host theme tokens (`--ag-*` mapped to VS Code & Antigravity 2.0) with automatic `MutationObserver` light/dark sync, compact sidebar stacking (`<= 420px`), and wide desktop grids (`>= 640px`).
 - **Unified Hero Card**:
-  - **Context Gauge**: Current fill %, working ceiling (`256k` / `512k`), remaining headroom, and Compaction ROI pill.
-  - **Cache Intelligence & TTL**: Session Lifetime vs. **Warm Cache %** vs. live **Last-Turn % (`↑`/`↓`/`⇄`)**, plus live **Claude 5-min TTL countdown**.
-  - **Cost Economics & Velocity**: **Est. Cost** & **Net Cache Saved** (`USD`/`INR`/`EUR`/`GBP`/`JPY`) alongside `effTps` throughput, median `p50 TTFT`, and live **Quota Pools** (`RetrieveUserQuotaSummary`).
-- **Dual-Layer SVG Context Timeline**:
-  - Series visibility toggles (`Ctx` / `Cache` / `Out`), turn scrubber (`Since Compact` / `Last 25` / `Last 50` / `Last 100` / `Last 250` / `All Turns`), bottom-band scaled `Output`, vertical compaction & model-switch markers, and cache-break inspection in hover tooltips.
-- **Cache Forensics, Top 8 Context Hogs & Files Drawer**:
-  - **Cache Forensics & Model Lineages**: Survival streaks (`1-5`, `6-15`, `16+`), per-model breakdown, and clickable *"Why Did My Cache Break?"* entries that highlight the exact turn.
-  - **Top 8 Context Hogs**: Heaviest incoming fresh payloads linked directly to timeline turns.
+  - **Context Gauge**: Current fill %, working ceiling (`256k` / `512k`), remaining headroom, Compaction ROI pill, and post-compaction cache-miss pill (`post-compact miss(es)` with top cause & cost on hover).
+  - **Cache Intelligence & TTL**: Session Lifetime vs. **Warm Cache %** vs. live **Last-Turn % (`↑`/`↓`/`⇄`)**, plus estimated **Claude 5-min TTL countdown** (derived from last turn timestamp, falling back to `mtime`).
+  - **API Equiv. & Saved + Velocity**: **API Equiv. Cost** & **Net Cache Saved** (`USD`/`INR`/`EUR`/`GBP`/`JPY`, list-price equivalent tooltip) alongside `effTps` throughput, median `p50 TTFT`, and live **Quota Pools** (`RetrieveUserQuotaSummary` with `Live LS` vs `Cached` provenance and burn-pace tooltip).
+- **Hybrid Dual-Layer SVG Context Timeline**:
+  - Soft vertical gradient area fills matching the extension icon, series visibility toggles (`Ctx` / `Cache` / `Out`), turn scrubber (`Since Compact` / `Last 25` / `Last 50` / `Last 100` / `Last 250` / `All Turns`), `Out` scaled separately, vertical compaction & model-switch markers, amber dots on zero-cache misses/partial drops, conditional `#cacheChangeNote` explaining unexpected changes, and hover inspection (including `Decode tok/s`).
+- **Cache Breaks & Models + Files Drawer**:
+  - **Side-by-Side `Cache Breaks & Models`** (stacks cleanly on narrow sidebars): session break totals in the header, compact cause chips (only when multiple causes exist), per-model cached/fresh bars (`In`/`Cached`/`Out`, `% cache`, `calls`, API-equivalent cost), `Recent` | `Largest` clickable cache breaks (with wasted tokens, extra cost, turn time, idle gap, and TTL confidence tooltips), and a collapsed-by-default **Cache survival by idle gap** disclosure (shown when `>= 5` idle gaps exist, hiding empty bins, live `Now:` timer).
   - **Compact Files Touched (`Files (N) ▾`)**: Activity pills + searchable drawer with click-to-open (`openFile` / `toggleAuxPane`).
+- **Header Utilities & Degraded-Mode Notice**:
+  - **Privacy Shield (`Mask`)**: One-click screenshot redaction blurring chat titles, dropdowns, session list, rankings, workspaces, breadcrumbs, subagents, and file paths. Persistent, dismissible warning banner when running in `jsonl-fallback` mode or when `conversation_summaries.db` is unreadable.
 - **Global Token Usage Graph (`Analytics` Tab) & `Batch Clean` (`Sessions` Tab)**:
-  - `Today` / `7D` / `30D` / `All Time` responsive stacked SVG chart (direct bar totals, Peak/hover readout bar, clickable daily breakdown cards, auto-switching to a `>90d` daily heatmap), Recent (`7d`) vs. Period cache comparison, day click drill-down, Top Models/Workspaces/Sessions rankings, and multi-select Trash / Recycle Bin batch cleanup (`Select Ghosts`).
+  - `Today` / `7D` / `30D` / `All Time` responsive stacked SVG chart (per-turn local dates from `steps.metadata` / JSONL `created_at` with `mtime` fallback, direct bar totals, Peak/hover readout bar, clickable daily breakdown cards, auto-switching to a `>90d` daily heatmap), **Subagents included by default**, crisp `Total Tokens` / `Cache Hit %` / `Turns / Sessions` / `API Equiv. Cost` summary cards, day click drill-down, Top Models/Workspaces/Sessions rankings, and multi-select Trash / Recycle Bin batch cleanup (`Select Ghosts`).
 
 ---
 
@@ -170,8 +171,8 @@ agy plugin install https://github.com/harshmann10/Antigravity-Telemetry
   ├── Codebase Impact & Operational Footprint ──────────────────────────────────────────┤
   │ 💬 Assistant Replies: 14 (12.4k tok)     📂 Files Read in Memory: 8 (42.1k tok)     │
   │ 💻 Commands Executed:  6 (8.2k tok)      🖼️  Images Analyzed:     0 (0 tok)          │
-  ├── Turn Dynamics & Prompt Cache Acceleration ────────────────────────────────────────┤
-  │ ⚡ Cache: 92.5% hit rate (~3.2x faster)   • Last Turn: #14 (+2.1k fresh)            │
+  ├── Turn Dynamics & Prompt Cache ─────────────────────────────────────────────────────┤
+  │ ⚡ Cache: 92.5% hit rate                 • Last Turn: #14 (+2.1k fresh)           │
   │ 📈 Net Growth: +14.2k tok     • Peak Context: 31.2% (79.8k tok)                     │
   ├── Subagent Hierarchy & Headroom (2 active) ─────────────────────────────────────────┤
   │ └─ 🤖 DeepCoder (1f3dbb83) [RUNNING]  [ 42.1k / 256k · 16.4% ]                      │
@@ -192,7 +193,8 @@ All features can be triggered from the Command Palette (`Ctrl + Shift + P` / `Cm
 | `antigravity.openDashboard` | **Antigravity: Open Full Visual Dashboard** | Opens the live side-by-side visual observability editor tab |
 | `antigravity.showMenu` | **Antigravity: Telemetry Menu** | Opens the two-level QuickPick menu from the status bar |
 | `antigravity.refresh` | **Antigravity: Refresh Telemetry** | Forces an immediate on-demand re-scan of local databases |
-| `antigravity.deleteConversation` | **Antigravity: Delete a Conversation** | Prompts a safe session picker to delete files and free disk space |
+| `antigravity.deleteConversation` | **Antigravity: Delete Conversation (Free Storage)** | Prompts a safe session picker to delete files and free disk space |
+| `antigravity.setSqlitePath` | **Antigravity: Configure sqlite3 Path** | Sets a custom `sqlite3` CLI executable path when `node:sqlite` is unavailable |
 | `antigravity.showLogs` | **Antigravity: Show Logs** | Opens the Antigravity Telemetry OutputChannel |
 
 ---
@@ -355,7 +357,7 @@ A zero-dependency test suite verifies protobuf decoding, math calculations, incr
 ```bash
 node scripts/self-check.js
 ```
-*Runs **434 assertions across 18 sections** without external test frameworks.*
+*Runs **432 assertions across 19 sections** without external test frameworks.*
 
 ### Rebuilding Dashboard Stylesheet
 `media/dashboard.css` is pre-compiled and committed to guarantee zero runtime dependencies. If you modify Tailwind classes in `dashboardHtml.js` or `ui/*.js`, re-build it:

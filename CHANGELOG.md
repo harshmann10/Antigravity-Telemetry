@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.3.2] - 2026-12-26
+
+### Streamlined Cache Diagnostics, Per-Turn Timestamps & Hardening
+
+#### Added
+- **Per-Turn Local Timestamps (`telemetryReader.js`, `cacheSchemaVersion: 3`)**: Joined `gen_metadata` rows (`last_step_index + 1`) to `steps.metadata` (`Tag 1 → Tag 1` seconds) in Tier 1/2 (with ordered `step_type = 15` fallback) and parsed `created_at` in Tier 3 JSONL, tracking `lastTurnStepIdx` separately for incremental reads (skipped on 0-row ticks). `dailyBuckets` now splits multi-day sessions across their actual local calendar dates (with `mtimeMs` fallback when timestamps are absent).
+- **Time-Aware Cache Diagnostics (`telemetryReader.js`, `ui/client.js`, `ui/markup.js`)**: Computed single-source backend `cacheMissTotals`, `postCompactionMisses`, per-break `tsMs` / `idleGapSec` / `ttlSec` / `confidence` / `hitRateDrop` / `wastedCost`, and empirical `cacheSurvivalCurve` (bins with `total > 0`, `prevCached >= 90%` steady-growth warm check, live `Date.now()` elapsed timer with `< 60s` seconds formatting). Separated short-gap consecutive cold turns as **`Still Cold`**, tuned Gemini's `Likely TTL Expiry` heuristic to `1200s` (`16m` at `0.8×`), added a Hero `post-compact miss(es)` pill (top cause & cost on hover), a collapsed-by-default **Cache survival by idle gap** `<details>` disclosure (`>= 5` gaps), conditional `#cacheChangeNote` driven by backend miss records, and `Decode tok/s` in chart tooltips.
+- **Degraded-Mode Banner, Privacy Shield & Saved UI Prefs (`ui/markup.js`, `ui/client.js`, `media/tailwind-input.css`, `extension.js`, `sidecars/antigravity-telemetry/main.mjs`)**: Added persistent dismissible `#degradedBanner` (`jsonl-fallback` / unreadable catalog), **`Mask`** privacy shield blurring titles, session selector, workspace selector, session list, analytics rankings, workspaces, breadcrumbs, subagents, and file paths, persisted UI prefs (`vscode.getState`/`setState` in VS Code webviews, `localStorage` in Sidecar, with allowlist validation), and live `deleteConfigUpdate` modal wording sync.
+- **Hybrid Gradient Area Chart & Zero-Cache Markers (`ui/client.js`)**: Added soft vertical SVG gradient area fills beneath `Ctx` / `Cache` / `Out` plus amber dots/rings along the Cache curve prioritizing backend-detected breaks (with `(outside top/recent list)` tooltip fallback beyond the 28-row display cap).
+- **Full-Width `Cache Breaks & Models` (`ui/markup.js`, `ui/client.js`, `telemetryReader.js`)**: Balanced `Models` | `Cache Breaks` columns (stacking on narrow panes) with compact multi-cause percentage chips, per-model cached/fresh ratio bars (`bg-cyan-500/20`, `In`/`Cached`/`Out`, `% cache`, `calls`, API-equivalent cost), `Recent` | `Largest` toggle, `hitRateDrop` & TTL-only confidence tooltips, and `py-0.5` pill spacing.
+
+#### Changed
+- **Analytics Defaults, Cards & Labels (`ui/markup.js`, `ui/client.js`, `bin/cli.js`)**: Defaulted **Subagents** to checked (`true`), replaced `Period vs 7d Cache` with **`Total Tokens` / `Cache Hit %` / `Turns / Sessions` / `API Equiv. Cost`**, updated the Analytics subtitle to reflect turn timestamps (`mtime` fallback), renamed `Cost & Cache Saved` → **`API Equiv. & Saved`**, shortened `Out scaled to bottom 22%` → **`Out scaled separately`**, updated `#kpiCacheTtl` to read `s.lastTurn.tsMs` (with `mtime` fallback), hid truncated conversation IDs from `#chatMeta` (kept in hover tooltip), and stacked narrow `agyt` report rows cleanly below `72` columns.
+- **Quota Provenance & Pace (`lsClient.js`, `ui/client.js`)**: Added PID-reuse validation (`isPidLanguageServer`, 5-min negative cache), multi-port process discovery, 20s `RetrieveUserQuotaSummary` cache, `Live LS` vs `Cached` provenance (checking `source === 'ls-rpc' && !stale`), and corrected elapsed-time burn-pace / depletion estimates in the quota badge tooltip.
+
+#### Fixed
+- **Cache-Break, Survival, Quota & Startup Bugs (`telemetryReader.js`, `sidecars/antigravity-telemetry/main.mjs`, `ui/client.js`, `media/tailwind-input.css`)**: Fixed `cacheSurvivalCurve.nowGapSec` (was frozen at `mtimeMs - lastTs` with decimal rounding), fixed inverted quota `Fast burn` ETA (`remSecs` → `windowSecs - remSecs`), stopped flagging normal context growth (`cached === prevCached`) as `Upstream / Unknown`, enforced `Model Switch > idle-gap TTL / Cache Expiry > Partial Cache Drop > Context / Tool Injection > Still Cold > Upstream / Unknown` priority, fixed `#cacheChangeNote` false expiry/growth warnings, completed `renderDetail()` empty-state resets, replaced missing `py-0.2` / `bg-cyan-500/30` CSS classes and guarded `details.ag-accordion[open]:not(.hidden)` so hidden empty accordions stay hidden, extracted shared `withReadOnlySqlite()` + deduplicated `extractSessionActivity()`, routed Sidecar startup warm scan through `computeSnapshot` (`snapshotInFlight`), parallelized live trajectory + `agentapi` enrichment, and added `title` / `engineTier` / `catalogAvailable` to the Sidecar ETag.
+
+#### Removed
+- **Redundant & Low-Signal Clutter (`telemetryReader.js`, `ui/markup.js`, `ui/client.js`, `bin/cli.js`)**: Removed `gitDriftBadge` (`N commits behind HEAD`), legacy `Cache Survival` streaks bar, `Top 8 Context Hogs` (and its dead IPC/cache pipeline), the repetitive `#cacheBreakInsight` amber banner inside **Cache Breaks & Models**, and the leftover `(~Xx faster)` speedup multiplier in `agyt` `formatReport()`.
+
+---
+
 ## [1.3.1] - 2026-12-19
 
 ### Hotfix: Restore Dashboard & Sidecar Rendering

@@ -86,11 +86,13 @@ async function startSidecar() {
   }
   loadSidecarCache(paths.cachePath);
 
-  let pkgVersion = '1.3.0';
-  try {
-    const pkg = JSON.parse(fs.readFileSync(path.join(pluginRoot, 'package.json'), 'utf8'));
-    pkgVersion = pkg.version || pkgVersion;
-  } catch { }
+  let pkgVersion = '0.0.0';
+  for (const manifest of ['package.json', 'plugin.json']) {
+    try {
+      const m = JSON.parse(fs.readFileSync(path.join(pluginRoot, manifest), 'utf8'));
+      if (m && typeof m.version === 'string' && m.version) { pkgVersion = m.version; break; }
+    } catch {}
+  }
 
   const updateCachePath = path.join(paths.execDataDir, 'update-check.json');
   const cachedUpdate = updateChecker.readUpdateCache(updateCachePath);
@@ -148,15 +150,15 @@ async function startSidecar() {
     }
   });
 
-  let latestTelemetry = await telemetryReader.readAllTelemetry({
-    dataSource: activeDataSource,
-    budgetMs: 1500,
-    antigravityRoot: paths.antigravityRoot
-  });
-  saveSidecarCache(paths.cachePath);
+  // Start listening from the disk cache immediately; the first full scan runs
+  // in the background (see setImmediate after app.run()) instead of blocking.
+  let latestTelemetry = { conversations: [], active: null, quota: null, engineTier: 'node-sqlite', catalogAvailable: true, partialScan: false };
+  let snapshotInFlight = null;
 
   const computeSnapshot = async (force = false, selectedIdOverride = null) => {
     if (selectedIdOverride) activeSelectedId = selectedIdOverride;
+    if (!force && snapshotInFlight) return snapshotInFlight;
+    snapshotInFlight = (async () => {
     latestTelemetry = await telemetryReader.readAllTelemetry({
       dataSource: activeDataSource,
       force,
@@ -165,8 +167,23 @@ async function startSidecar() {
     });
     saveSidecarCache(paths.cachePath);
 
-    // Enrich running/waiting states and live titles from Language Server trajectories when available
-    const liveTraj = await lsClient.getAllCascadeTrajectories().catch(() => null);
+    // Run live trajectory enrichment and agentapi workspace backfill concurrently with tight timeouts
+    const topZeroWs = (latestTelemetry.conversations || []).slice(0, 3)
+      .filter((c) => (!c.workspacePaths || c.workspacePaths.length === 0) && /^Active Session$|^Untitled/i.test(c.title || ''));
+    const [liveTraj] = await Promise.all([
+      lsClient.getAllCascadeTrajectories({ timeoutMs: force ? 1500 : 800 }).catch(() => null),
+      Promise.all(topZeroWs.map(async (c) => {
+        const meta = await fetchAgentApiMetadata(c.id);
+        if (meta && Array.isArray(meta.workspaces) && meta.workspaces[0]?.workspaceFolderAbsoluteUri) {
+          const uri = meta.workspaces[0].workspaceFolderAbsoluteUri;
+          try {
+            const p = fileURLToPath(uri);
+            c.workspacePaths = [p];
+            c.workspaceName = path.basename(p) || p;
+          } catch { /* ignore invalid URI */ }
+        }
+      }))
+    ]);
     if (liveTraj && typeof liveTraj === 'object') {
       const liveMap = new Map();
       if (liveTraj.trajectorySummaries && typeof liveTraj.trajectorySummaries === 'object' && !Array.isArray(liveTraj.trajectorySummaries)) {
@@ -190,21 +207,6 @@ async function startSidecar() {
       }
     }
 
-    // Backfill workspace paths for brand-new chats via agentapi get-conversation-metadata
-    const topZeroWs = (latestTelemetry.conversations || []).slice(0, 3)
-      .filter((c) => (!c.workspacePaths || c.workspacePaths.length === 0) && /^Active Session$|^Untitled/i.test(c.title || ''));
-    for (const c of topZeroWs) {
-      const meta = await fetchAgentApiMetadata(c.id);
-      if (meta && Array.isArray(meta.workspaces) && meta.workspaces[0]?.workspaceFolderAbsoluteUri) {
-        const uri = meta.workspaces[0].workspaceFolderAbsoluteUri;
-        try {
-          const p = fileURLToPath(uri);
-          c.workspacePaths = [p];
-          c.workspaceName = path.basename(p) || p;
-        } catch { /* ignore invalid URI */ }
-      }
-    }
-
     const activeId = latestTelemetry.active ? latestTelemetry.active.id : null;
     const focusId = activeSelectedId || activeId;
     const conversations = telemetryReader.prepareConversationsForWebview(
@@ -219,21 +221,30 @@ async function startSidecar() {
       quota: latestTelemetry.quota || null,
       updateInfo: latestUpdateInfo,
       engineTier: latestTelemetry.engineTier || 'node-sqlite',
+      catalogAvailable: latestTelemetry.catalogAvailable !== false,
       partialScan: Boolean(latestTelemetry.partialScan)
     };
     const convSig = conversations.map((c) =>
-      `${c.id}:${c.mtimeMs || 0}:${c.stats?.calls || 0}:${c.isRunning ? 1 : 0}:${c.isOrphan ? 1 : 0}`
+      `${c.id}:${c.mtimeMs || 0}:${c.stats?.calls || 0}:${c.isRunning ? 1 : 0}:${c.isOrphan ? 1 : 0}:${c.title || ''}`
     );
     const etag = crypto.createHash('sha1').update(JSON.stringify({
       activeId,
       focusId,
       dataSource: activeDataSource,
+      engineTier: payload.engineTier,
+      catalogAvailable: payload.catalogAvailable,
       convSig,
       quotaTs: lsClient.computeQuotaSignature(latestTelemetry.quota),
       updateVer: latestUpdateInfo?.latestVersion || ''
     })).digest('hex').slice(0, 24);
 
     return { payload, etag };
+    })();
+    try {
+      return await snapshotInFlight;
+    } finally {
+      snapshotInFlight = null;
+    }
   };
 
   // Dynamically import Antigravity's built-in sidecar_sdk (SidecarApp uses .page, .api, .run)
@@ -241,24 +252,48 @@ async function startSidecar() {
   const app = new SidecarApp();
 
   app.page('/', async () => {
-    const { payload } = await computeSnapshot(false);
-    const nonce = crypto.randomBytes(16).toString('hex');
-    return getDashboardHtml(
-      payload.conversations,
-      payload.activeId,
-      {
-        cssUri: '/media/dashboard.css',
-        iconUri: '/media/icon.png',
-        nonce,
-        cspSource: "'self'",
-        version: pkgVersion,
-        dataSource: activeDataSource,
-        quota: payload.quota || null,
-        updateInfo: latestUpdateInfo,
-        workspaceFilter: 'all',
-        isSidecar: true
+    try {
+      const { payload } = await computeSnapshot(false);
+      const nonce = crypto.randomBytes(16).toString('hex');
+      return getDashboardHtml(
+        payload.conversations,
+        payload.activeId,
+        {
+          cssUri: '/media/dashboard.css',
+          iconUri: '/media/icon.png',
+          nonce,
+          cspSource: "'self'",
+          version: pkgVersion,
+          dataSource: activeDataSource,
+          quota: payload.quota || null,
+          engineTier: payload.engineTier || null,
+          catalogAvailable: payload.catalogAvailable !== false,
+          updateInfo: latestUpdateInfo,
+          workspaceFilter: 'all',
+          isSidecar: true
+        }
+      );
+    } catch (err) {
+      try {
+        const nonce = crypto.randomBytes(16).toString('hex');
+        return getDashboardHtml([], '', {
+          cssUri: '/media/dashboard.css',
+          iconUri: '/media/icon.png',
+          nonce,
+          cspSource: "'self'",
+          version: pkgVersion,
+          dataSource: activeDataSource,
+          quota: null,
+          engineTier: latestTelemetry.engineTier || null,
+          catalogAvailable: latestTelemetry.catalogAvailable !== false,
+          updateInfo: latestUpdateInfo,
+          workspaceFilter: 'all',
+          isSidecar: true
+        });
+      } catch {
+        return new Response('Antigravity Telemetry failed to load. Please retry.', { status: 500, contentType: 'text/plain; charset=utf-8' });
       }
-    );
+    }
   });
 
   app.api('/media/dashboard.css', () => {
@@ -289,7 +324,6 @@ async function startSidecar() {
       conversationId: convId,
       timeline: conv?.stats?.contextTimeline || [],
       activity: conv?.stats?.activity || null,
-      contextHogs: conv?.stats?.contextHogs || [],
       cacheMissForensics: conv?.stats?.cacheMissForensics || [],
       contextBreakdown: conv?.stats?.contextBreakdown || null
     };
@@ -304,8 +338,10 @@ async function startSidecar() {
     }
     if (body.command === 'deleteConversation' && body.conversationId) {
       try {
+        const delConv = (latestTelemetry.conversations || []).find((c) => c.id === body.conversationId);
         const res = await telemetryReader.deleteConversation(body.conversationId, {
-          recycleBin: body.recycleBin !== false
+          recycleBin: body.recycleBin !== false,
+          rootDir: delConv ? delConv.rootDir : undefined
         });
         const { payload, etag } = await computeSnapshot(false, reqSel);
         return { ok: Boolean(res && res.success), result: res, ...payload, etag };
@@ -319,8 +355,10 @@ async function startSidecar() {
       const failures = [];
       for (const id of body.conversationIds) {
         try {
+          const delConvB = (latestTelemetry.conversations || []).find((c) => c.id === id);
           const res = await telemetryReader.deleteConversation(id, {
-            recycleBin: body.recycleBin !== false
+            recycleBin: body.recycleBin !== false,
+            rootDir: delConvB ? delConvB.rootDir : undefined
           });
           results.push(res);
           freedBytes += (res && res.freedBytes) || 0;
@@ -365,6 +403,11 @@ async function startSidecar() {
   }, 'POST');
 
   app.run();
+  // Background warm scan routed through computeSnapshot so it shares snapshotInFlight
+  // and never races with an incoming app.page('/') or /api/telemetry request.
+  setImmediate(() => {
+    computeSnapshot(false).catch(() => {});
+  });
   // Non-blocking background update check (24h cached)
   setImmediate(() => {
     updateChecker.checkForUpdate({

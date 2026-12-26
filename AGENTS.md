@@ -99,6 +99,13 @@ Every row here has caused a real bug in production — keep these rules in mind:
 | **`force: true` on tab switch / config change** | Re-parses every SQLite DB from scratch (2–12s freeze) | Split `forceScan` (manual refresh only) from `forcePost` (UI sync) |
 | **Calling `selectConv()` on filter changes** | Yanks users off the Sessions List tab when changing workspace filter | Use `syncSelectedConversation()` (fetches timeline without switching tabs) |
 
+### Test-Suite Discipline (`scripts/self-check.js`)
+- **Behavioral first**: exercise public APIs, fixture DBs, and `vm` rendering; add a check only when it guards a named failure mode/bug trap above.
+- **String greps are last resort**: use `.includes()` only for contracts behavior cannot reach (nonce CSP / no inline handlers, manifest & workflow alignment, legacy-ID absence). Prefer one cross-file invariant (e.g. markup↔client ID check) over per-ID/per-label/per-CSS greps.
+- **One shared harness**: reuse `makeUnifiedDomMock()` and shared protobuf/SQLite helpers — never copy a mock or fixture builder per section.
+- **No duplicates**: one failure mode per check; when a feature/refactor touches a section, delete its obsolete/duplicate checks in the same change.
+- **Count ≠ coverage**: check/line totals are not goals. Adding a large block of checks requires consolidating equivalent coverage first.
+
 ---
 
 ## 4. Component Structure & Roles

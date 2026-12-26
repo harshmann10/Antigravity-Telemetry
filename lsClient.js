@@ -5,7 +5,7 @@ const path = require('path');
 const os = require('os');
 const http = require('http');
 const https = require('https');
-const { execFile } = require('child_process');
+const { execFile, execFileSync } = require('child_process');
 
 const SENTINEL_EPOCH_ISO = '1970-01-01T00:00:00.000Z';
 const DEFAULT_TIMEOUT_MS = 2500;
@@ -35,6 +35,33 @@ function isPidAlive(pid) {
     // EPERM means the process exists but is owned by another user/elevation
     return err && err.code === 'EPERM';
   }
+}
+
+const pidLsMemo = new Map();
+function isPidLanguageServer(pid) {
+  if (!pid || !Number.isFinite(Number(pid))) return true;
+  const key = Number(pid);
+  const memo = pidLsMemo.get(key);
+  const ttlMs = (memo && !memo.isLs) ? 300000 : 30000;
+  if (memo && (Date.now() - memo.at) < ttlMs) return memo.isLs;
+  let isLs = true; // inconclusive (tool missing/error) keeps the candidate; RPC probing validates
+  try {
+    if (process.platform === 'win32') {
+      const out = execFileSync('tasklist', ['/FI', `PID eq ${key}`, '/FO', 'CSV', '/NH'], { windowsHide: true, timeout: 1500, encoding: 'utf8' });
+      const s = String(out || '');
+      if (/language_server/i.test(s)) isLs = true;
+      else if (/INFO: No tasks/i.test(s)) isLs = false;
+      else if (s.trim()) isLs = false; // a different process now owns this PID (reuse)
+    } else {
+      const out = execFileSync('ps', ['-p', String(key), '-o', 'comm='], { windowsHide: true, timeout: 1500, encoding: 'utf8' });
+      const s = String(out || '').trim();
+      isLs = s ? /language_server/i.test(s) : false;
+    }
+  } catch {
+    isLs = true;
+  }
+  pidLsMemo.set(key, { at: Date.now(), isLs });
+  return isLs;
 }
 
 function parseLsAddress(rawAddress, envCsrfToken) {
@@ -89,6 +116,7 @@ function discoverAllHubCandidates() {
         const data = JSON.parse(fs.readFileSync(fullPath, 'utf8'));
         const pid = Number(data.pid || data.processId || 0) || null;
         if (pid && !isPidAlive(pid)) continue;
+        if (pid && !isPidLanguageServer(pid)) continue;
         const port = Number(data.httpsPort || data.port || data.httpPort || 0);
         if (!Number.isFinite(port) || port <= 0) continue;
         const protocol = data.httpsPort || (!data.httpPort && data.port) ? 'https' : 'http';
@@ -110,11 +138,6 @@ function discoverAllHubCandidates() {
 
   candidates.sort((a, b) => b.mtimeMs - a.mtimeMs);
   return candidates;
-}
-
-function discoverFromHubFiles() {
-  const list = discoverAllHubCandidates();
-  return list.length > 0 ? list[0] : null;
 }
 
 function execFileAsync(cmd, args, timeoutMs = 2000) {
@@ -163,12 +186,8 @@ async function resolvePidListeningPorts(pid) {
   return [];
 }
 
-async function resolvePidListeningPort(pid) {
-  const ports = await resolvePidListeningPorts(pid);
-  return ports.length > 0 ? ports[0] : 0;
-}
-
-async function discoverFromProcessScan() {
+async function discoverAllProcessCandidates() {
+  const out = [];
   if (process.platform === 'win32') {
     const psCmd = [
       '-NoProfile',
@@ -176,38 +195,40 @@ async function discoverFromProcessScan() {
       '-Command',
       "Get-CimInstance Win32_Process -Filter \"Name LIKE 'language_server%'\" | Select-Object ProcessId,CommandLine | ConvertTo-Json -Compress"
     ];
-    const out = await execFileAsync('powershell.exe', psCmd, 2500);
-    if (!out.trim()) return null;
+    const raw = await execFileAsync('powershell.exe', psCmd, 2500);
+    if (!raw.trim()) return out;
     try {
-      const parsed = JSON.parse(out);
+      const parsed = JSON.parse(raw);
       const list = Array.isArray(parsed) ? parsed : [parsed];
       for (const proc of list) {
         const cmdLine = String(proc && proc.CommandLine || '');
         const pid = Number(proc && proc.ProcessId || 0) || null;
         const csrfMatch = cmdLine.match(/--csrf_token[=\s]+([^\s"']+)/i);
         if (!csrfMatch) continue;
-        let port = extractPortFromCommandLine(cmdLine);
-        if (!port && pid) port = await resolvePidListeningPort(pid);
-        if (port > 0) {
-          return {
-            host: '127.0.0.1',
-            port,
-            protocol: 'https',
-            csrfToken: csrfMatch[1],
-            pid,
-            source: 'process-scan'
-          };
+        const cmdPort = extractPortFromCommandLine(cmdLine);
+        const ports = cmdPort > 0 ? [cmdPort] : (pid ? await resolvePidListeningPorts(pid) : []);
+        for (const port of ports) {
+          if (port > 0) {
+            out.push({
+              host: '127.0.0.1',
+              port,
+              protocol: 'https',
+              csrfToken: csrfMatch[1],
+              pid,
+              source: 'process-scan'
+            });
+          }
         }
       }
     } catch {
-      return null;
+      return out;
     }
-    return null;
+    return out;
   }
 
   // POSIX fallback
   const psOut = await execFileAsync('ps', ['-eo', 'pid=,args='], 2000);
-  if (!psOut) return null;
+  if (!psOut) return out;
   for (const line of psOut.split('\n')) {
     if (!/language_server/i.test(line)) continue;
     const m = line.trim().match(/^(\d+)\s+(.*)$/);
@@ -216,20 +237,27 @@ async function discoverFromProcessScan() {
     const cmdLine = m[2];
     const csrfMatch = cmdLine.match(/--csrf_token[=\s]+([^\s"']+)/i);
     if (!csrfMatch) continue;
-    let port = extractPortFromCommandLine(cmdLine);
-    if (!port && pid) port = await resolvePidListeningPort(pid);
-    if (port > 0) {
-      return {
-        host: '127.0.0.1',
-        port,
-        protocol: 'https',
-        csrfToken: csrfMatch[1],
-        pid,
-        source: 'process-scan'
-      };
+    const cmdPort = extractPortFromCommandLine(cmdLine);
+    const ports = cmdPort > 0 ? [cmdPort] : await resolvePidListeningPorts(pid);
+    for (const port of ports) {
+      if (port > 0) {
+        out.push({
+          host: '127.0.0.1',
+          port,
+          protocol: 'https',
+          csrfToken: csrfMatch[1],
+          pid,
+          source: 'process-scan'
+        });
+      }
     }
   }
-  return null;
+  return out;
+}
+
+async function discoverFromProcessScan() {
+  const all = await discoverAllProcessCandidates();
+  return all.length > 0 ? all[0] : null;
 }
 
 const NEGATIVE_DISCOVERY_COOLDOWN_MS = 30000;
@@ -237,28 +265,6 @@ let lastFailedDiscoveryAt = 0;
 
 function endpointKey(ep) {
   return ep ? `${ep.protocol}://${ep.host}:${ep.port}:${ep.pid || 0}` : '';
-}
-
-async function discoverEndpointCandidates(options = {}) {
-  const skipEnv = Boolean(options && options.skipEnv);
-  const excludeKeys = options && options.excludeKeys instanceof Set ? options.excludeKeys : new Set();
-  const list = [];
-
-  if (!skipEnv) {
-    const fromEnv = parseLsAddress(process.env.ANTIGRAVITY_LS_ADDRESS, process.env.ANTIGRAVITY_CSRF_TOKEN);
-    if (fromEnv && !excludeKeys.has(endpointKey(fromEnv))) list.push(fromEnv);
-  }
-
-  for (const hub of discoverAllHubCandidates()) {
-    if (!excludeKeys.has(endpointKey(hub))) list.push(hub);
-  }
-
-  if (list.length === 0) {
-    const fromProc = await discoverFromProcessScan();
-    if (fromProc && !excludeKeys.has(endpointKey(fromProc))) list.push(fromProc);
-  }
-
-  return list;
 }
 
 async function discoverEndpoint(forceRefresh = false, options = {}) {
@@ -398,7 +404,7 @@ async function callLsRpc(servicePath, body = {}, options = {}) {
   if (!endpoint) return null;
 
   let lastErr = null;
-  for (let attempt = 0; attempt < 5 && endpoint; attempt++) {
+  for (let attempt = 0; attempt < 12 && endpoint; attempt++) {
     triedKeys.add(endpointKey(endpoint));
     try {
       const res = await postWithSchemeFallback(endpoint, servicePath, body, timeoutMs);
@@ -420,9 +426,10 @@ async function callLsRpc(servicePath, body = {}, options = {}) {
       invalidateCachedEndpoint();
       const next = await discoverEndpoint(true, { skipEnv: wasEnv, excludeKeys: triedKeys });
       if (!next) {
-        // Also try process scan as a last resort if all hub files failed (e.g., stale PID reuse)
-        const procEp = await discoverFromProcessScan();
-        if (procEp && !triedKeys.has(endpointKey(procEp))) {
+        // Also try every process-scan candidate as a last resort if all hub files failed (e.g., stale PID reuse)
+        const procEps = await discoverAllProcessCandidates();
+        const procEp = procEps.find(ep => !triedKeys.has(endpointKey(ep)));
+        if (procEp) {
           endpoint = procEp;
           cachedEndpoint = { ...procEp, discoveredAt: Date.now() };
           continue;
@@ -573,12 +580,21 @@ function normalizeQuotaResponse(raw) {
   return foundAny ? normalized : null;
 }
 
+let quotaCache = null; // { at, value }
+const QUOTA_TTL_MS = 20000;
+
 async function retrieveUserQuotaSummary(options = {}) {
+  const bypass = Boolean(options && (options.forceRefresh || options.bypassCache));
+  if (!bypass && quotaCache && (Date.now() - quotaCache.at) < QUOTA_TTL_MS) {
+    return quotaCache.value;
+  }
   try {
     const raw = await callLsRpc('/exa.language_server_pb.LanguageServerService/RetrieveUserQuotaSummary', {}, options);
-    return normalizeQuotaResponse(raw);
+    const normalized = normalizeQuotaResponse(raw);
+    if (normalized) quotaCache = { at: Date.now(), value: normalized };
+    return normalized;
   } catch {
-    return null;
+    return quotaCache ? quotaCache.value : null;
   }
 }
 
@@ -697,6 +713,7 @@ module.exports = {
   isLoopbackHost,
   discoverEndpoint,
   discoverAllHubCandidates,
+  discoverAllProcessCandidates,
   invalidateCachedEndpoint,
   getCachedEndpoint,
   callLsRpc,
