@@ -19,4 +19,4 @@ Allow: /
 User-agent: Bingbot
 Allow: /
 
-Sitemap: https://YOUR_SITE_URL/sitemap.xml
+Sitemap: https://antigravity-telemetry.pages.dev/sitemap.xml

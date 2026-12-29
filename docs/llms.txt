@@ -43,10 +43,10 @@ agyt -w           # live split-pane monitor (2s refresh)
 
 ## Links
 
-- Website: https://YOUR_SITE_URL/
-- Docs: https://YOUR_SITE_URL/docs/
-- Privacy: https://YOUR_SITE_URL/privacy/
-- Changelog: https://YOUR_SITE_URL/changelog/
+- Website: https://antigravity-telemetry.pages.dev/
+- Docs: https://antigravity-telemetry.pages.dev/docs/
+- Privacy: https://antigravity-telemetry.pages.dev/privacy/
+- Changelog: https://antigravity-telemetry.pages.dev/changelog/
 - VS Code Marketplace: https://marketplace.visualstudio.com/items?itemName=HarshMann.antigravity-telemetry
 - Open VSX: https://open-vsx.org/extension/HarshMann/antigravity-telemetry
 - GitHub: https://github.com/harshmann10/Antigravity-Telemetry
