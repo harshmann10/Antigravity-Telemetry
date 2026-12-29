@@ -21,6 +21,13 @@
 </p>
 
 <p align="center">
+  <a href="https://antigravity-telemetry.pages.dev/"><strong>Website &amp; Interactive Demo</strong></a> &nbsp;•&nbsp;
+  <a href="https://antigravity-telemetry.pages.dev/docs/">Docs</a> &nbsp;•&nbsp;
+  <a href="https://antigravity-telemetry.pages.dev/privacy/">Privacy</a> &nbsp;•&nbsp;
+  <a href="https://antigravity-telemetry.pages.dev/changelog/">Changelog</a>
+</p>
+
+<p align="center">
   <a href="#-why-antigravity-telemetry">Why Telemetry?</a> &nbsp;•&nbsp;
   <a href="#-features">Features</a> &nbsp;•&nbsp;
   <a href="#%EF%B8%8F-command-palette-reference">Commands</a> &nbsp;•&nbsp;
@@ -332,6 +339,11 @@ agy plugin validate "./dist/plugins/antigravity-telemetry-app" --strict
 agy plugin install "./dist/plugins/antigravity-telemetry-app"
 agy plugin enable antigravity-telemetry-app
 ```
+
+#### C. Updating an Existing Install (Windows Note)
+On Windows, `agy plugin install` renames the target plugin directory aside before copying. If **Antigravity 2.0** or `agy --hub` is currently open, it holds a directory lock and `agy plugin install` will fail with `Access is denied` (`plugin is in use by another process`). To update:
+- **Option 1:** Close Antigravity 2.0 completely, then run `agy plugin install "<path-to-unzipped-or-built-folder>"`.
+- **Option 2 (in-place without closing first):** Copy the unzipped `antigravity-telemetry-app` files directly over `~/.gemini/config/plugins/antigravity-telemetry-app` (e.g., `Copy-Item "<extracted>\*" "$env:USERPROFILE\.gemini\config\plugins\antigravity-telemetry-app" -Recurse -Force`), validate with `agy plugin validate "$env:USERPROFILE\.gemini\config\plugins\antigravity-telemetry-app" --strict`, and reload/restart Antigravity 2.0 so the sidecar picks up the new version.
 
 *To uninstall:*
 ```bash
