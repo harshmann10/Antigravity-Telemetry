@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Documentation — Antigravity Telemetry | Install, agyt CLI, Commands &amp; Settings</title>
+<meta name="description" content="Complete Antigravity Telemetry reference: all 5 install options (VS Code, Antigravity 2.0 Sidecar, Open VSX, VSIX, agyt CLI), 3 CLI modes, 6 Command Palette commands, 5 settings, compatibility and troubleshooting.">
+<link rel="canonical" href="https://YOUR_SITE_URL/docs/">
+<meta property="og:type" content="website"><meta property="og:site_name" content="Antigravity Telemetry">
+<meta property="og:title" content="Antigravity Telemetry Documentation">
+<meta property="og:description" content="Install every surface, all 3 agyt CLI modes, command palette reference, settings, and compatibility.">
+<meta property="og:url" content="https://YOUR_SITE_URL/docs/">
+<meta property="og:image" content="https://YOUR_SITE_URL/assets/og-card.png">
+<meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Antigravity Telemetry Documentation">
+<meta name="twitter:description" content="Install, CLI modes, commands, settings, and compatibility for the 100% local Antigravity observability toolkit.">
+<meta name="twitter:image" content="https://YOUR_SITE_URL/assets/og-card.png">
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Home","item":"https://YOUR_SITE_URL/"},{"@type":"ListItem","position":2,"name":"Documentation","item":"https://YOUR_SITE_URL/docs/"}]}
+</script>
+<link rel="icon" type="image/png" href="../assets/icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../styles/tokens.css"><link rel="stylesheet" href="../styles/site.css">
+<script>try{if(localStorage.getItem('agyt-site-theme')==='light')document.documentElement.setAttribute('data-theme','light')}catch(e){}</script>
+</head>
+<body>
+<header class="nav"><div class="nav-in">
+  <a class="brand" href="../"><img src="../assets/icon.png" width="256" height="256" alt="Antigravity Telemetry icon"><span>Antigravity Telemetry</span></a>
+  <nav class="nav-links" aria-label="Primary"><a href="../#features">Features</a><a href="../#demo">Demo</a><a href="../?tab=cli#showcase">CLI</a><a href="../docs/" aria-current="page">Docs</a><a href="../privacy/">Privacy</a><a href="../changelog/">Changelog</a></nav>
+  <div class="nav-right"><a class="pill-link nav-hide" href="https://marketplace.visualstudio.com/items?itemName=HarshMann.antigravity-telemetry">VS Code</a><a class="pill-link nav-hide" href="https://open-vsx.org/extension/HarshMann/antigravity-telemetry">Open VSX</a><a class="pill-link" href="https://github.com/harshmann10/Antigravity-Telemetry">GitHub</a><button type="button" class="icon-btn" data-theme-toggle aria-label="Switch to light mode"><span data-theme-icon aria-hidden="true"><svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></span></button><button type="button" class="icon-btn burger" data-nav-toggle aria-expanded="false" aria-label="Open menu"><svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button></div>
+</div><div class="mobile-menu"><nav aria-label="Mobile"><a href="../#features">Features</a><a href="../#demo">Demo</a><a href="../?tab=cli#showcase">CLI</a><a href="../docs/">Docs</a><a href="../privacy/">Privacy</a><a href="../changelog/">Changelog</a><a href="https://github.com/harshmann10/Antigravity-Telemetry">GitHub</a></nav></div></header>
+
+<main><div class="wrap">
+  <div class="page-head"><h1>Documentation</h1><p>Antigravity Telemetry v1.3.2 reference — install, CLI modes, commands, settings, compatibility, and troubleshooting. Also on <a href="https://github.com/harshmann10/Antigravity-Telemetry">GitHub</a>.</p></div>
+  <div class="docs-layout">
+    <aside class="toc" aria-label="On this page"><b>On this page</b>
+      <a href="#install">Installation</a><a href="#cli">agyt CLI modes</a><a href="#commands">Commands</a><a href="#settings">Settings</a><a href="#compat">Compatibility</a><a href="#trouble">Troubleshooting</a><a href="#support">Support</a>
+    </aside>
+    <article class="prose">
+      <h2 id="install">Installation — 5 options</h2>
+
+      <h3>Option 1: VS Code &amp; Insiders (Recommended)</h3>
+      <p>One-click: <a href="vscode:extension/HarshMann.antigravity-telemetry">Install in VS Code</a> · <a href="vscode-insiders:extension/HarshMann.antigravity-telemetry">Install in VS Code Insiders</a>, or via the <a href="https://marketplace.visualstudio.com/items?itemName=HarshMann.antigravity-telemetry">VS Code Marketplace</a> listing. Manual: Extensions (<code>Ctrl+Shift+X</code>) → search <strong>Antigravity Telemetry</strong> (Publisher: <strong>HarshMann</strong>) → Install.</p>
+      <div class="codeblock"><button type="button" class="copy-btn" data-copy="docs-vscode">Copy</button><pre><code id="docs-vscode"># VS Code Stable
+code --install-extension HarshMann.antigravity-telemetry
+
+# VS Code Insiders
+code-insiders --install-extension HarshMann.antigravity-telemetry</code></pre></div>
+
+      <h3>Option 2: Open VSX (VSCodium, Gitpod, Code-OSS)</h3>
+      <div class="codeblock"><button type="button" class="copy-btn" data-copy="docs-openvsx">Copy</button><pre><code id="docs-openvsx">codium --install-extension HarshMann.antigravity-telemetry
+# or via the ovsx CLI
+npx ovsx get HarshMann.antigravity-telemetry</code></pre></div>
+      <p>Listing: <a href="https://open-vsx.org/extension/HarshMann/antigravity-telemetry">open-vsx.org/extension/HarshMann/antigravity-telemetry</a>.</p>
+
+      <h3>Option 3: Standalone VSIX</h3>
+      <p>Download the latest <code>.vsix</code> from <a href="https://github.com/harshmann10/Antigravity-Telemetry/releases/latest">GitHub Releases</a>, then Extensions → <code>...</code> → <strong>Install from VSIX…</strong>, or:</p>
+      <div class="codeblock"><button type="button" class="copy-btn" data-copy="docs-vsix">Copy</button><pre><code id="docs-vsix">code --install-extension antigravity-telemetry-*.vsix</code></pre></div>
+
+      <h3>Option 4: Antigravity CLI (<code>agy</code> plugin)</h3>
+      <div class="codeblock"><button type="button" class="copy-btn" data-copy="docs-cli-install">Copy</button><pre><code id="docs-cli-install">agy plugin install https://github.com/harshmann10/Antigravity-Telemetry</code></pre></div>
+      <p>On first session start the <code>SessionStart</code> hook auto-configures the <code>statusLine</code> in <code>~/.gemini/antigravity-cli/settings.json</code> (<code>stack_with_default: true</code>) and puts <code>agyt</code> &amp; <code>agy-telemetry</code> on <code>PATH</code>. Works standalone without VS Code. Tip: CLI-only zip (<code>antigravity-telemetry-cli-v*.zip</code>) is on GitHub Releases.</p>
+
+      <h3>Option 5: Antigravity 2.0 App / Sidecar Plugin</h3>
+      <p>No ZIP download needed — install straight from GitHub. Paste this prompt into Antigravity chat, or run the 2 commands below:</p>
+      <div class="prompt-box">
+        <span class="prompt-label">Recommended · Paste into Antigravity</span>
+        <button type="button" class="copy-btn" data-copy="docs-sidecar-prompt">Copy</button>
+        <p id="docs-sidecar-prompt">Install the Antigravity Telemetry sidecar plugin for me: run <code>agy plugin install https://github.com/harshmann10/Antigravity-Telemetry</code> and <code>agy plugin enable antigravity-telemetry</code>, then let me know when it's done so I can toggle the Telemetry sidecar on in Plugins Manager and reload.</p>
+      </div>
+      <div class="codeblock"><button type="button" class="copy-btn" data-copy="docs-sidecar-install">Copy</button><pre><code id="docs-sidecar-install">agy plugin install https://github.com/harshmann10/Antigravity-Telemetry
+agy plugin enable antigravity-telemetry</code></pre></div>
+      <p>Enable the sidecar (disabled by default for security) by toggling <strong>Telemetry</strong> on in <strong>Plugins Manager</strong>, then reload Antigravity 2.0 — <strong>Telemetry</strong> appears in both the right auxiliary pane and left sidebar. The built-in host guard automatically skips CLI <code>statusLine</code> setup inside Antigravity 2.0. <em>(Direct GitHub installs register under <code>antigravity-telemetry</code>.)</em></p>
+      <details class="zip-fallback">
+        <summary>Prefer sidecar-only ZIP (no CLI files), offline install, or build from source?</summary>
+        <div class="zip-body">
+          <p>Download <code>antigravity-telemetry-app-v*.zip</code> from <a href="https://github.com/harshmann10/Antigravity-Telemetry/releases/latest">GitHub Releases</a> (optionally verify against <code>SHA256SUMS.txt</code>), unzip, then:</p>
+          <div class="codeblock"><button type="button" class="copy-btn" data-copy="docs-sidecar-zip">Copy</button><pre><code id="docs-sidecar-zip">agy plugin install "&lt;path-to-unzipped-folder&gt;"
+agy plugin enable antigravity-telemetry-app</code></pre></div>
+          <p>Or enable via <code>~/.gemini/config/config.json</code> (preserving existing keys):</p>
+          <div class="codeblock"><button type="button" class="copy-btn" data-copy="docs-sidecar-json">Copy</button><pre><code id="docs-sidecar-json">"sidecars": {
+  "antigravity-telemetry-app": { "enabled": true }
+}</code></pre></div>
+          <p>Build from source: <code>node scripts/build-plugins.js</code>, then validate/install from <code>./dist/plugins/antigravity-telemetry-app</code>.</p>
+        </div>
+      </details>
+      <div class="callout warn"><strong>Windows update note:</strong> if <code>agy plugin install</code> fails with <code>Access is denied</code> (“plugin is in use”) while Antigravity 2.0 or <code>agy --hub</code> is open, close Antigravity completely first and re-run the install command (or, for the sidecar-only ZIP, copy the unzipped files over <code>~/.gemini/config/plugins/antigravity-telemetry-app</code>, validate with <code>agy plugin validate … --strict</code>, and reload).</div>
+
+      <h2 id="cli">CLI modes (<code>agyt</code>)</h2>
+      <div class="tbl-scroll"><table>
+        <thead><tr><th>Mode</th><th>Where</th><th>Command</th><th>What it does</th></tr></thead>
+        <tbody>
+          <tr><td><strong>1. Ambient Statusline</strong></td><td>Automatic inside <code>agy</code></td><td><em>Auto-configured</em></td><td>Live 1-line telemetry bar below <code>agy</code>'s prompt, in &lt; 30 ms</td></tr>
+          <tr><td><strong>2. Diagnostic Box Report</strong></td><td>Inside <code>agy</code> / terminal</td><td><code>!agyt</code> · <code>agyt</code></td><td>Full Unicode diagnostic card</td></tr>
+          <tr><td><strong>3. Live Split Monitor</strong></td><td>Split terminal pane</td><td><code>agyt -w</code> / <code>--watch</code></td><td>Auto-refreshing dashboard every 2 s with sparklines</td></tr>
+        </tbody></table></div>
+      <div class="frame" style="margin:1rem 0"><img src="../assets/cli-preview.png" width="1920" height="508" alt="agyt CLI diagnostic box report and statusline in a terminal"></div>
+      <h3>Statusline JSON config</h3>
+      <div class="codeblock"><button type="button" class="copy-btn" data-copy="docs-statusline">Copy</button><pre><code id="docs-statusline">"statusLine": {
+  "type": "command",
+  "command": "agyt statusline",
+  "enabled": true,
+  "stack_with_default": true
+}</code></pre></div>
+      <p>Example bar: <code>▰▰▰▱▱▱ 28.4% (72.8k/256k · 183.2k free) ⚡ 92% cached 📈 +2.5k 🗜️ 1 (-95k) 🤖 2 active ⏳ Quota: 74% (42m)</code>. Flags: <code>--model</code>, <code>--ascii</code>/<code>--shaded</code>, <code>--no-headroom</code>.</p>
+      <h3>Diagnostics, updates, uninstall</h3>
+      <div class="codeblock"><button type="button" class="copy-btn" data-copy="docs-cli-maint">Copy</button><pre><code id="docs-cli-maint">agyt --doctor        <span class="cmt"># Verify SQLite tier, LS RPC, plugin manifests</span>
+agyt update --check  <span class="cmt"># Check GitHub Releases without modifying files</span>
+agyt update          <span class="cmt"># Verify SHA256SUMS.txt and update in place</span>
+agyt uninstall &amp;&amp; agy plugin uninstall antigravity-telemetry</code></pre></div>
+
+      <h2 id="commands">Command Palette reference</h2>
+      <p>Trigger any command from <code>Ctrl+Shift+P</code> / <code>Cmd+Shift+P</code>:</p>
+      <div class="tbl-scroll"><table>
+        <thead><tr><th>Command</th><th>Title</th><th>Description</th></tr></thead>
+        <tbody>
+          <tr><td><code>antigravity.openDashboard</code></td><td><strong>Antigravity: Open Visual Dashboard</strong></td><td>Opens the live side-by-side visual observability editor tab</td></tr>
+          <tr><td><code>antigravity.showMenu</code></td><td><strong>Antigravity: Show Telemetry Menu</strong> / Telemetry Menu</td><td>Opens the two-level QuickPick menu from the status bar</td></tr>
+          <tr><td><code>antigravity.refresh</code></td><td><strong>Antigravity: Refresh Telemetry</strong></td><td>Forces an immediate on-demand re-scan of local databases</td></tr>
+          <tr><td><code>antigravity.deleteConversation</code></td><td><strong>Antigravity: Delete Conversation (Free Storage)</strong></td><td>Prompts a safe session picker to delete files and free disk space</td></tr>
+          <tr><td><code>antigravity.setSqlitePath</code></td><td><strong>Antigravity: Configure sqlite3 Path</strong></td><td>Sets a custom <code>sqlite3</code> CLI executable path when <code>node:sqlite</code> is unavailable</td></tr>
+          <tr><td><code>antigravity.showLogs</code></td><td><strong>Antigravity: Show Logs</strong></td><td>Opens the Antigravity Telemetry OutputChannel</td></tr>
+        </tbody></table></div>
+
+      <h2 id="settings">Settings</h2>
+      <p>Settings UI (<code>Ctrl+,</code> → search <code>Antigravity</code>), verified from <code>package.json</code>:</p>
+      <div class="tbl-scroll"><table>
+        <thead><tr><th>Setting</th><th>Default</th><th>Description</th></tr></thead>
+        <tbody>
+          <tr><td><code>antigravity.dataSource</code></td><td><code>"auto"</code></td><td><code>"auto"</code> (active editor + matching/running CLI), <code>"ide"</code>, <code>"cli"</code>, or <code>"all"</code> (merged). Legacy <code>"extension"</code>/<code>"both"</code> auto-migrate.</td></tr>
+          <tr><td><code>antigravity.enableCache</code></td><td><code>true</code></td><td>Persistent disk caching for instant startup (&lt; 50 ms). When disabled, telemetry is freshly re-scanned from SQLite.</td></tr>
+          <tr><td><code>antigravity.deleteToRecycleBin</code></td><td><code>true</code></td><td>Move deleted files to Trash / Recycle Bin instead of permanent deletion.</td></tr>
+          <tr><td><code>antigravity.workspaceFilter</code></td><td><code>"current"</code></td><td><code>"current"</code> workspace only, or <code>"all"</code>.</td></tr>
+          <tr><td><code>antigravity.sqlitePath</code></td><td><code>""</code></td><td>Custom <code>sqlite3</code> CLI path. Empty = auto-search (incl. adb platform-tools) and <code>PATH</code>.</td></tr>
+        </tbody></table></div>
+
+      <h2 id="compat">Compatibility &amp; prerequisites</h2>
+      <ul>
+        <li><strong>Environments:</strong> VS Code, VS Code Insiders, Antigravity 2.0 (AUX_PANE &amp; SIDEBAR sidecar), Antigravity IDE, VSCodium, Cursor, Windsurf, Gitpod.</li>
+        <li><strong>OS:</strong> Windows, macOS, Linux.</li>
+        <li><strong>Google Antigravity installed</strong> — telemetry auto-detected from <code>~/.gemini/antigravity</code> and/or <code>~/.gemini/antigravity-cli</code>.</li>
+        <li><strong>Zero setup on Node ≥ 22.5</strong> (built-in <code>node:sqlite</code>), with automatic fallback to <code>sqlite3</code> CLI (<code>antigravity.sqlitePath</code>) or <code>transcript.jsonl</code>.</li>
+      </ul>
+
+      <h2 id="trouble">Troubleshooting</h2>
+      <ul>
+        <li><strong>“Access is denied” on Windows plugin update</strong> — Antigravity 2.0 holds a directory lock. Close it fully, or overwrite files in place under <code>~/.gemini/config/plugins/antigravity-telemetry-app</code> and reload.</li>
+        <li><strong>Dead / ghost chats flagged</strong> — a healthy chat can look dead when <code>conversation_summaries.db</code> is unreadable (degraded mode). Open it in Antigravity to self-describe, or check <strong>Antigravity: Show Logs</strong>.</li>
+        <li><strong>No data / stale numbers</strong> — run <strong>Antigravity: Refresh Telemetry</strong> (forced re-scan). Confirm the data root exists; set <code>antigravity.sqlitePath</code> if the <code>sqlite3</code> tier is needed.</li>
+        <li><strong>CLI not on PATH</strong> — run <code>agyt --doctor</code>; it verifies the SQLite tier, Language Server RPC, and plugin manifests.</li>
+        <li><strong>Remote SSH slowness</strong> — the cache lives on the remote host's disk (<code>globalStorageUri</code>), never streamed over RPC; timelines hydrate on demand. Use <code>antigravity.enableCache: false</code> only to debug.</li>
+      </ul>
+
+      <h2 id="support">Support the project</h2>
+      <p><a href="https://github.com/harshmann10/Antigravity-Telemetry">Star on GitHub</a> · <a href="https://github.com/sponsors/harshmann10">GitHub Sponsors</a> · <a href="https://github.com/harshmann10/Antigravity-Telemetry/issues">Report issues &amp; ideas</a></p>
+      <p>MIT License — see the <a href="https://github.com/harshmann10/Antigravity-Telemetry/blob/main/LICENSE">LICENSE</a> file. Development: <code>node scripts/self-check.js</code> (zero-dependency self-check suite), <code>npm run build:css</code>, <code>npm run package</code>.</p>
+    </article>
+  </div>
+</div></main>
+<footer><div class="wrap"><div class="foot-in"><a class="brand" href="../"><img src="../assets/icon.png" width="256" height="256" alt="Antigravity Telemetry icon"><span>Antigravity Telemetry</span></a><nav class="foot-links" aria-label="Footer"><a href="../docs/">Docs</a><a href="../privacy/">Privacy</a><a href="../changelog/">Changelog</a><a href="https://github.com/harshmann10/Antigravity-Telemetry">GitHub</a><a href="https://github.com/harshmann10/Antigravity-Telemetry/issues">Report an Issue</a><a href="https://opensource.org/licenses/MIT">MIT License</a></nav></div><p class="foot-fine">Independent open-source project. Not affiliated with Google.</p></div></footer>
+<span class="sr-only" id="copy-live" aria-live="polite"></span>
+<script src="../scripts/theme.js" defer></script>
+</body>
+</html>

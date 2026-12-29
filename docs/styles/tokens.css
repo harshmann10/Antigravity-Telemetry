@@ -1,0 +1,31 @@
+/* Antigravity Telemetry site tokens — aligned 1:1 with media/tailwind-input.css (--ag-*) */
+:root{
+  color-scheme:dark;
+  --bg:#111113; --bg-surface:#18181b; --bg-card:#202023; --bg-subtle:#27272a;
+  --bg-nav:rgba(17,17,19,.84);
+  --fg:#f4f4f5; --fg-muted:#a1a1aa; --fg-subtle:#71717a;
+  --border:rgba(255,255,255,.10); --border-strong:#3f3f46;
+  --shadow-frame:0 28px 70px rgba(0,0,0,.58);
+  --accent:#38bdf8; --accent-soft:rgba(56,189,248,.12); --accent-fg:#38bdf8;
+  --emerald:#34d399; --emerald-soft:rgba(52,211,153,.12);
+  --amber:#fbbf24; --amber-soft:rgba(251,191,36,.12);
+  --cta-bg:#f4f4f5; --cta-fg:#111113;
+  --code-bg:#18181b; --term-dot:#3f3f46;
+  --danger:#f87171; --danger-soft:rgba(248,113,113,.12);
+  --font-sans:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+  --font-mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+}
+[data-theme="light"]{
+  color-scheme:light;
+  --bg:#f8fafc; --bg-surface:#f1f5f9; --bg-card:#ffffff; --bg-subtle:#e2e8f0;
+  --bg-nav:rgba(248,250,252,.86);
+  --fg:#0f172a; --fg-muted:#475569; --fg-subtle:#64748b;
+  --border:#e2e8f0; --border-strong:#cbd5e1;
+  --shadow-frame:0 24px 60px rgba(15,23,42,.10),0 4px 16px rgba(15,23,42,.05);
+  --accent:#0284c7; --accent-soft:rgba(2,132,199,.10); --accent-fg:#0369a1;
+  --emerald:#047857; --emerald-soft:rgba(4,120,87,.10);
+  --amber:#b45309; --amber-soft:rgba(180,83,9,.10);
+  --cta-bg:#0f172a; --cta-fg:#f8fafc;
+  --code-bg:#f1f5f9; --term-dot:#cbd5e1;
+  --danger:#b91c1c; --danger-soft:rgba(185,28,28,.08);
+}

@@ -1,0 +1,55 @@
+# Antigravity Telemetry
+
+> Free, 100% local visual observability dashboard for Google Antigravity (VS Code extension + Antigravity 2.0 Sidecar App) with a companion `agyt` CLI toolkit. Tracks context ceilings (256k/512k compaction calibration), prompt cache hit rates and time-aware cache-break diagnostics, subagent trees, model quotas, and zero-residue chat cleanup across all 7 storage layers (Trash/Recycle Bin by default).
+
+- Version: 1.3.2 · License: MIT · Publisher: HarshMann (`HarshMann.antigravity-telemetry`)
+- Zero npm dependencies (pure Node.js built-ins). Zero remote telemetry. Zero API tokens consumed.
+- All reads are local: SQLite + protobuf under `~/.gemini/antigravity` and `~/.gemini/antigravity-cli`, plus loopback-only (`127.0.0.1`) Language Server RPC. The VS Code `.vsix` and `agyt statusline` are strictly offline; standalone plugin/sidecar releases include an explicit, SHA-256-verified update check (`updateChecker.js`) that never sends prompts, code, or usage data.
+
+## Supported surfaces
+
+- VS Code & VS Code Insiders; Cursor, Windsurf, VSCodium, Gitpod (via Open VSX)
+- Antigravity 2.0 Sidecar App (`SIDECAR_UI_ENTRYPOINT_AUX_PANE` + `SIDEBAR`)
+- Antigravity IDE; Antigravity CLI (`agy`) via the `agyt` toolkit
+- Operating systems: Windows, macOS, Linux
+
+## What it monitors
+
+- Live context fill %, headroom, and compaction events against the real 256k (Gemini 3.x) / 512k (Gemini 4) working ceilings
+- Warm prompt cache %, last-turn cache deltas, cache-break causes (Model Switch, TTL Expiry, Partial Drop, Tool Injection, Still Cold), survival-by-idle-gap
+- Subagent role decoding (`Tag 17 → Tag 8 → Tag 2`) with nested drawers and rolled-up costs
+- Quota pools (5h + weekly) via loopback `RetrieveUserQuotaSummary`; API-equivalent cost and net cache saved
+- Global token analytics (Today / 7D / 30D / All Time) and Files touched drawers
+
+## Quick install
+
+```bash
+# VS Code
+code --install-extension HarshMann.antigravity-telemetry
+# Open VSX (VSCodium etc.)
+codium --install-extension HarshMann.antigravity-telemetry
+# Antigravity 2.0 Sidecar plugin (direct from GitHub, no ZIP needed)
+agy plugin install https://github.com/harshmann10/Antigravity-Telemetry
+agy plugin enable antigravity-telemetry
+# Then toggle Telemetry on in Plugins Manager and reload Antigravity 2.0.
+# (The optional sidecar-only ZIP on GitHub Releases uses antigravity-telemetry-app.)
+# Antigravity CLI plugin (agyt toolkit)
+agy plugin install https://github.com/harshmann10/Antigravity-Telemetry
+# agyt CLI modes
+agyt statusline   # ambient footer (< 30ms)
+!agyt             # diagnostic box report (inside agy) / agyt in a terminal
+agyt -w           # live split-pane monitor (2s refresh)
+```
+
+## Links
+
+- Website: https://YOUR_SITE_URL/
+- Docs: https://YOUR_SITE_URL/docs/
+- Privacy: https://YOUR_SITE_URL/privacy/
+- Changelog: https://YOUR_SITE_URL/changelog/
+- VS Code Marketplace: https://marketplace.visualstudio.com/items?itemName=HarshMann.antigravity-telemetry
+- Open VSX: https://open-vsx.org/extension/HarshMann/antigravity-telemetry
+- GitHub: https://github.com/harshmann10/Antigravity-Telemetry
+- GitHub Releases: https://github.com/harshmann10/Antigravity-Telemetry/releases/latest
+- GitHub Issues: https://github.com/harshmann10/Antigravity-Telemetry/issues
+- Editor deep link: vscode:extension/HarshMann.antigravity-telemetry

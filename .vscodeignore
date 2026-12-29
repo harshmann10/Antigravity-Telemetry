@@ -12,6 +12,7 @@ REFERENCE.md
 UI UX.md
 CLI_PLAN.md
 NEXT_RELEASE_PLAN.md
+docs/**
 dist/**
 sidecars/**
 updateChecker.js

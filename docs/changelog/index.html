@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Changelog — Antigravity Telemetry | v1.3.2 → v1.2.1 Release History</title>
+<meta name="description" content="Antigravity Telemetry release history: v1.3.2 cache diagnostics and Privacy Shield, v1.3.0 async 3-tier engine and Antigravity 2.0 sidecar, v1.2.2 agyt CLI toolkit, v1.2.1 storage unification.">
+<link rel="canonical" href="https://YOUR_SITE_URL/changelog/">
+<meta property="og:type" content="website"><meta property="og:site_name" content="Antigravity Telemetry">
+<meta property="og:title" content="Antigravity Telemetry Changelog">
+<meta property="og:description" content="Release history from v1.3.2 down to v1.2.1, sourced verbatim from the repo CHANGELOG.md.">
+<meta property="og:url" content="https://YOUR_SITE_URL/changelog/">
+<meta property="og:image" content="https://YOUR_SITE_URL/assets/og-card.png">
+<meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Antigravity Telemetry Changelog">
+<meta name="twitter:description" content="v1.3.2 · v1.3.1 · v1.3.0 · v1.2.2 · v1.2.1 release notes.">
+<meta name="twitter:image" content="https://YOUR_SITE_URL/assets/og-card.png">
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Home","item":"https://YOUR_SITE_URL/"},{"@type":"ListItem","position":2,"name":"Changelog","item":"https://YOUR_SITE_URL/changelog/"}]}
+</script>
+<link rel="icon" type="image/png" href="../assets/icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../styles/tokens.css"><link rel="stylesheet" href="../styles/site.css">
+<script>try{if(localStorage.getItem('agyt-site-theme')==='light')document.documentElement.setAttribute('data-theme','light')}catch(e){}</script>
+</head>
+<body>
+<header class="nav"><div class="nav-in">
+  <a class="brand" href="../"><img src="../assets/icon.png" width="256" height="256" alt="Antigravity Telemetry icon"><span>Antigravity Telemetry</span></a>
+  <nav class="nav-links" aria-label="Primary"><a href="../#features">Features</a><a href="../#demo">Demo</a><a href="../?tab=cli#showcase">CLI</a><a href="../docs/">Docs</a><a href="../privacy/">Privacy</a><a href="../changelog/" aria-current="page">Changelog</a></nav>
+  <div class="nav-right"><a class="pill-link nav-hide" href="https://marketplace.visualstudio.com/items?itemName=HarshMann.antigravity-telemetry">VS Code</a><a class="pill-link nav-hide" href="https://open-vsx.org/extension/HarshMann/antigravity-telemetry">Open VSX</a><a class="pill-link" href="https://github.com/harshmann10/Antigravity-Telemetry">GitHub</a><button type="button" class="icon-btn" data-theme-toggle aria-label="Switch to light mode"><span data-theme-icon aria-hidden="true"><svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></span></button><button type="button" class="icon-btn burger" data-nav-toggle aria-expanded="false" aria-label="Open menu"><svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button></div>
+</div><div class="mobile-menu"><nav aria-label="Mobile"><a href="../#features">Features</a><a href="../#demo">Demo</a><a href="../?tab=cli#showcase">CLI</a><a href="../docs/">Docs</a><a href="../privacy/">Privacy</a><a href="../changelog/">Changelog</a><a href="https://github.com/harshmann10/Antigravity-Telemetry">GitHub</a></nav></div></header>
+
+<main><div class="wrap" style="max-width:900px">
+  <div class="page-head"><h1>Changelog</h1><p>All notable changes, formatted from the repo's <code>CHANGELOG.md</code> (Keep a Changelog, Semantic Versioning). Latest first. Download builds from <a href="https://github.com/harshmann10/Antigravity-Telemetry/releases/latest">GitHub Releases</a>.</p></div>
+
+  <article class="release" id="v132">
+    <div class="release-head"><h2 style="margin:0">v1.3.2 — 2026-12-26</h2><span class="pill pill-emerald">Latest</span></div>
+    <p style="color:var(--fg-muted);margin:.4rem 0"><strong style="color:var(--fg)">Streamlined Cache Diagnostics, Per-Turn Timestamps &amp; Hardening</strong></p>
+    <h3>Added</h3>
+    <ul>
+      <li><strong>Per-turn local timestamps</strong> — joined <code>gen_metadata</code> to <code>steps.metadata</code> (Tier 1/2) and parsed <code>created_at</code> in JSONL; <code>dailyBuckets</code> now splits multi-day sessions across actual local calendar dates.</li>
+      <li><strong>Time-aware cache diagnostics</strong> — single-source <code>cacheMissTotals</code>, <code>postCompactionMisses</code>, per-break <code>tsMs</code>/<code>idleGapSec</code>/<code>ttlSec</code>/<code>confidence</code>, empirical <code>cacheSurvivalCurve</code>, <code>Still Cold</code> classification, Hero <code>post-compact miss(es)</code> pill, and <code>Decode tok/s</code> tooltips.</li>
+      <li><strong>Degraded-mode banner, Privacy Shield &amp; saved UI prefs</strong> — dismissible <code>#degradedBanner</code>, <strong><code>Mask</code></strong> blurring titles/paths/files, persisted prefs via webview state / <code>localStorage</code>.</li>
+      <li><strong>Hybrid gradient area chart</strong> — soft vertical SVG gradients under <code>Ctx</code>/<code>Cache</code>/<code>Out</code> plus amber zero-cache markers.</li>
+      <li><strong>Full-width Cache Breaks &amp; Models</strong> — per-model cached/fresh bars, <code>Recent</code> | <code>Largest</code> breaks, survival-by-idle-gap disclosure.</li>
+    </ul>
+    <h3>Changed / Fixed / Removed</h3>
+    <ul>
+      <li>Analytics defaults (Subagents checked), <code>Total Tokens</code> / <code>Cache Hit %</code> / <code>Turns / Sessions</code> / <code>API Equiv. Cost</code> cards; quota provenance (<code>Live LS</code> vs <code>Cached</code>) and burn-pace fixes.</li>
+      <li>Fixed survival-curve <code>nowGapSec</code>, inverted quota ETA, false cache-break flags; removed low-signal clutter (<code>gitDriftBadge</code>, legacy survival bar, Top-8 hogs).</li>
+    </ul>
+  </article>
+
+  <article class="release" id="v131">
+    <h2 style="margin-top:0">v1.3.1 — 2026-12-19</h2>
+    <p style="color:var(--fg-muted)"><strong style="color:var(--fg)">Hotfix: Restore Dashboard &amp; Sidecar Rendering</strong></p>
+    <ul>
+      <li><strong>Dashboard startup crash fixed</strong> — hoisted <code>pKey</code> in <code>updateQuotaBadge()</code> so multi-bucket quota rendering no longer blanks the VS Code dashboard and Antigravity 2.0 Sidecar.</li>
+      <li>Runtime smoke test added to <code>scripts/self-check.js</code> (434 passing assertions); README install options reorganized.</li>
+    </ul>
+  </article>
+
+  <article class="release" id="v130">
+    <h2 style="margin-top:0">v1.3.0 — 2026-12-19</h2>
+    <p style="color:var(--fg-muted)"><strong style="color:var(--fg)">Async 3-Tier SQLite Engine, Live Quotas &amp; Antigravity 2.0 Sidecar UI</strong></p>
+    <ul>
+      <li><strong>3-tier async engine</strong> — <code>node:sqlite</code> (<code>DatabaseSync</code>, lock-free WAL check) → bounded <code>sqlite3</code> pool (5 workers) → <code>transcript.jsonl</code> fallback; authoritative <code>totalInput</code>, Context Composition decoding, <code>effTps</code>/<code>p50TtftMs</code>, Gemini 4 pricing.</li>
+      <li><strong>Independent live quota</strong> — standalone loopback (<code>127.0.0.1</code>) ConnectRPC client (<code>RetrieveUserQuotaSummary</code>, trajectories, background tasks) with stale-labeled cache fallback.</li>
+      <li><strong>Modular sidecar-first UI</strong> — <code>ui/markup.js</code>/<code>ui/client.js</code>, light-theme remapping, auto-follow active chat, Global Token Usage Graph, Batch Clean (<code>Select Ghosts</code>), status-bar parity.</li>
+      <li><strong>Antigravity 2.0 dual sidecar plugin</strong> — <code>AUX_PANE</code> + <code>SIDEBAR</code> entrypoints; single-surface plugin bundles with <code>updateChecker.js</code> (SHA-256 verified updates), <code>agyt --doctor</code>.</li>
+    </ul>
+  </article>
+
+  <article class="release" id="v122">
+    <h2 style="margin-top:0">v1.2.2 — 2026-11-29</h2>
+    <p style="color:var(--fg-muted)"><strong style="color:var(--fg)">Antigravity CLI Plugin (<code>agy</code>), Quota Tracking &amp; Instant Cache</strong></p>
+    <ul>
+      <li><strong>3-in-1 <code>agyt</code> CLI toolkit</strong> — 1-command <code>agy plugin install</code>; ambient <code>statusline</code> (&lt; 30 ms, works without VS Code), <code>!agyt</code> diagnostic report, <code>agyt -w</code> live monitor; calibrates raw <code>1M</code> windows to the 256k/512k ceiling.</li>
+      <li><strong>Model quota &amp; subagent headroom</strong> — zero-network quota bridge from <code>agy</code>, per-subagent context badges (<code>[ 42.1k / 256k · 16.4% ]</code>).</li>
+      <li><strong>Instant tab switching</strong> — no cold rescans on tab/data-source switches, budgeted timelines (300 KB local / 128 KB Remote SSH), idle recency parity, settings auto-migration.</li>
+    </ul>
+  </article>
+
+  <article class="release" id="v121">
+    <h2 style="margin-top:0">v1.2.1 — 2026-11-06</h2>
+    <p style="color:var(--fg-muted)"><strong style="color:var(--fg)">Antigravity v2.6.0+ Storage Unification &amp; Micro-Performance</strong></p>
+    <ul>
+      <li><strong>Unified storage</strong> — Antigravity IDE reads directly from <code>~/.gemini/antigravity</code> (<code>conversation_summaries.db</code>); de-duplicated multi-root discovery; legacy directories isolated from deletion.</li>
+      <li><strong>Micro-performance</strong> — zero-reflow chart scrubbing (<code>e.offsetX</code>), O(log N) turn lookup, render coalescing, 80 ms debounce.</li>
+      <li><strong>UI refinements</strong> — unified cyan <code>[IDE]</code> / emerald <code>[CLI]</code> badges, streamlined <code>Auto</code>/<code>IDE</code>/<code>CLI</code>/<code>All Sources</code> routing, modern tool tracking (<code>read_file</code>, <code>edit_file</code>, <code>write_file</code>).</li>
+    </ul>
+  </article>
+
+  <p style="color:var(--fg-muted)">Earlier releases (v1.2.0 → v1.0.0) are in the <a href="https://github.com/harshmann10/Antigravity-Telemetry/blob/main/CHANGELOG.md">full CHANGELOG on GitHub</a>. · <a href="https://github.com/harshmann10/Antigravity-Telemetry/releases/latest">Download the latest release →</a></p>
+</div></main>
+<footer><div class="wrap"><div class="foot-in"><a class="brand" href="../"><img src="../assets/icon.png" width="256" height="256" alt="Antigravity Telemetry icon"><span>Antigravity Telemetry</span></a><nav class="foot-links" aria-label="Footer"><a href="../docs/">Docs</a><a href="../privacy/">Privacy</a><a href="../changelog/">Changelog</a><a href="https://github.com/harshmann10/Antigravity-Telemetry">GitHub</a><a href="https://github.com/harshmann10/Antigravity-Telemetry/issues">Report an Issue</a><a href="https://opensource.org/licenses/MIT">MIT License</a></nav></div><p class="foot-fine">Independent open-source project. Not affiliated with Google.</p></div></footer>
+<script src="../scripts/theme.js" defer></script>
+</body>
+</html>
